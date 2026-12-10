@@ -24,6 +24,8 @@ from .validacion import ajustar, evaluar
 ALPHAS = [0.3, 1, 3, 10, 30, 100, 300]
 TODOS = GRUPOS
 SIN_COLOR = tuple(g for g in GRUPOS if g != "color")
+SIN_LBP = tuple(g for g in GRUPOS if g != "lbp")
+SIN_LBP_NI_COLOR = tuple(g for g in GRUPOS if g not in ("lbp", "color"))
 
 
 @dataclass
@@ -95,6 +97,12 @@ CATALOGO = [
                 nivel="foto", aug=("camara",), parches=2),
     Experimento("E25", "E09 por parches 3x3 (cada foto = 9 renglones)", _ridge_busqueda("logit"),
                 nivel="foto", parches=3),
+    # --- Quitar los grupos que más "delatan" la cámara (diagnóstico de prueba: lbp y color
+    #     son los más desplazados entre entrenamiento y prueba) ---
+    Experimento("E26", "E16 sin atributos LBP (microtextura sensible a la cámara)", _ridge_busqueda("logit"),
+                nivel="foto", aug=("camara",), grupos=SIN_LBP),
+    Experimento("E27", "E16 sin LBP ni color", _ridge_busqueda("logit"),
+                nivel="foto", aug=("camara",), grupos=SIN_LBP_NI_COLOR),
 ]
 POR_ID = {e.id: e for e in CATALOGO}
 
