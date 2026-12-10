@@ -87,11 +87,18 @@ class _ObjetivoTransformado(BaseEstimator):
             p = np.clip(Y / 100, EPS, 1 - EPS)
             return np.log(p / (1 - p))
         if self.objetivo == "pca":
-            self.pca_ = PCA(n_components=min(self.n_comp, len(Y) - 1)).fit(Y)
+            # al menos 1 componente: en pliegues con 1-2 muestras de entrenamiento
+            # (esquema por cámara) len(Y) - 1 podría ser 0
+            self.pca_ = PCA(n_components=max(1, min(self.n_comp, len(Y) - 1))).fit(Y)
             return self.pca_.transform(Y)
         return Y  # "directo"
 
     def _de_objetivo(self, T):
+        # Con un solo componente/objetivo, sklearn puede devolver un vector 1D;
+        # lo volvemos columna para que siempre sea (muestras, componentes).
+        T = np.asarray(T, float)
+        if T.ndim == 1:
+            T = T[:, None]
         if self.objetivo == "logit":
             Y = 100 / (1 + np.exp(-T))
         elif self.objetivo == "pca":
@@ -150,6 +157,13 @@ class BusquedaInterna(BaseEstimator):
         X, Y = np.asarray(X), np.asarray(Y)
         grupos = np.arange(len(X)) if grupos is None else np.asarray(grupos)
         unicos = np.unique(grupos)
+        if len(unicos) < 3:
+            # muy pocos grupos para validar por dentro: usamos el valor central
+            # de la rejilla (más regularizado que el mínimo) sin buscar
+            self.mejor_ = self.rejilla[len(self.rejilla) // 2]
+            self.puntajes_ = {}
+            self.modelo_ = self.fabrica(**{self.nombre: self.mejor_}).fit(X, Y, grupos)
+            return self
         puntajes = []
         for v in self.rejilla:
             pred = np.zeros_like(Y, dtype=float)
