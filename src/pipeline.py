@@ -24,18 +24,18 @@ from .validacion import ajustar, predecir
 _FOTOS = None
 
 
-def fotos_con_atributos(recorte="charola", jpeg=None) -> pd.DataFrame:
+def fotos_con_atributos(recorte="charola", jpeg=None, aug=(), parches=1) -> pd.DataFrame:
     global _FOTOS
     if _FOTOS is None:
         _FOTOS = tabla_fotos()
-    return extraer(_FOTOS, recorte=recorte, jpeg=jpeg)
+    return extraer(_FOTOS, recorte=recorte, jpeg=jpeg, aug=aug, parches=parches)
 
 
 def cmd_atributos():
-    configs = {(e.recorte, e.jpeg) for e in CATALOGO}
-    for recorte, jpeg in sorted(configs, key=str):
-        df = fotos_con_atributos(recorte, jpeg)
-        print(f"atributos recorte={recorte} jpeg={jpeg}: {df.shape}")
+    configs = {(e.recorte, e.jpeg, e.aug, e.parches) for e in CATALOGO}
+    for recorte, jpeg, aug, parches in sorted(configs, key=str):
+        df = fotos_con_atributos(recorte, jpeg, aug, parches)
+        print(f"atributos recorte={recorte} jpeg={jpeg} aug={aug} parches={parches}: {df.shape}")
 
 
 def cmd_experimentos(ids=None):
@@ -43,7 +43,7 @@ def cmd_experimentos(ids=None):
     for e in CATALOGO:
         if ids and e.id not in ids:
             continue
-        r = correr(e, fotos_con_atributos(e.recorte, e.jpeg), etiquetas)
+        r = correr(e, fotos_con_atributos(e.recorte, e.jpeg, e.aug, e.parches), etiquetas)
         f = r["fila"]
         print(f"{e.id}  loso={f['cv_loso']:.2f}  camara={f['cv_camara']:.2f}  "
               f"letra={f['cv_letra']:.2f}  {f['hiperparametros']}  — {e.descripcion}")
@@ -55,7 +55,7 @@ def generar_envio(exp_id: str | None = None, salida: Path = RAIZ / "submission.c
     e = POR_ID[exp_id]
     etiquetas = datos.cargar_etiquetas()
     prueba = datos.cargar_ids_prueba()
-    fotos = fotos_con_atributos(e.recorte, e.jpeg)
+    fotos = fotos_con_atributos(e.recorte, e.jpeg, e.aug, e.parches)
     from .atributos import columnas_de
     cols = columnas_de(fotos.columns, e.grupos) if e.grupos else ["ppm"]
     modelo = ajustar(e.fabrica, fotos[fotos.split == "train"], etiquetas.set_index("sample_id"), cols, e.nivel)

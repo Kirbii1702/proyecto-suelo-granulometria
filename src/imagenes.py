@@ -88,12 +88,69 @@ def recomprimir_jpeg(img: np.ndarray, calidad: int = 75) -> np.ndarray:
     return cv2.cvtColor(cv2.imdecode(buf, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
 
 
+TIPOS_AUMENTO = ("brillo", "rotacion", "camara", "nitidez", "color", "fuerte")  # + sufijo numérico = otra copia
+
+
+def aumentar(img: np.ndarray, tipo: str, semilla: int) -> np.ndarray:
+    """Una copia modificada de la foto para tener más ejemplos (solo entrenamiento).
+
+    Cada tipo es una cosa distinta, para medirlos por separado:
+      brillo    foto más oscura o más clara (ganancia 0.8 o 1.2): las cámaras y la luz
+                de cada sitio cambian la exposición.
+      rotacion  giro de 90°, 180° o 270° (sin pérdida): el suelo no tiene "arriba".
+      camara    otra cámara: desenfoque o pérdida de detalle, ruido, balance de
+                blancos y gamma (la prueba trae iPhones; el color depende de la cámara).
+    La semilla sale de la foto, así que el resultado es reproducible.
+    """
+    # un sufijo numérico ("camara2") da otra copia del mismo tipo con otra semilla
+    base = tipo.rstrip("0123456789")
+    idx = int(tipo[len(base):] or 0)
+    rng = np.random.default_rng(semilla + 7919 * idx)
+    if base == "rotacion":
+        return np.ascontiguousarray(np.rot90(img, k=int(rng.integers(1, 4))))
+    x = img.astype(np.float32)
+    h, w = x.shape[:2]
+
+    def nitidez(sig, fmin, fmax):  # pierde detalle: desenfoque o bajar y subir la resolución
+        nonlocal x
+        if rng.random() < 0.5:
+            x = cv2.GaussianBlur(x, (0, 0), rng.uniform(*sig))
+        else:
+            f = rng.uniform(fmin, fmax)
+            x = cv2.resize(cv2.resize(x, None, fx=f, fy=f, interpolation=cv2.INTER_AREA), (w, h),
+                           interpolation=cv2.INTER_LINEAR)
+
+    def color_ruido(gan, ruido, gam):  # balance de blancos por canal, ruido y gamma
+        nonlocal x
+        x = x * rng.uniform(1 - gan, 1 + gan, size=3) + rng.normal(0, rng.uniform(*ruido), size=x.shape)
+        x = 255 * (np.clip(x, 0, 255) / 255) ** rng.uniform(1 - gam, 1 + gam)
+
+    if base == "brillo":
+        x = x * rng.choice([0.8, 1.2]) * rng.uniform(0.95, 1.05)
+    elif base == "camara":      # las dos cosas, intensidad moderada
+        nitidez((0.6, 1.1), 0.6, 0.8)
+        color_ruido(0.08, (2, 5), 0.15)
+    elif base == "nitidez":     # solo la parte de nitidez
+        nitidez((0.6, 1.1), 0.6, 0.8)
+    elif base == "color":       # solo la parte de color y ruido
+        color_ruido(0.08, (2, 5), 0.15)
+    elif base == "fuerte":      # como "camara" pero con cambios más grandes
+        nitidez((1.0, 2.0), 0.35, 0.6)
+        color_ruido(0.15, (4, 9), 0.25)
+    else:
+        raise ValueError(tipo)
+    return np.clip(x, 0, 255).astype(np.uint8)
+
+
 def preparar_foto(ruta: str, ppm_foto: float, recorte: str = "charola",
-                  jpeg: int | None = None) -> np.ndarray:
-    """Lee, recorta y lleva a la escala común. Devuelve RGB uint8."""
+                  jpeg: int | None = None, aumento: str | None = None) -> np.ndarray:
+    """Lee, recorta y lleva a la escala común. Devuelve RGB uint8.
+    `aumento` (uno de TIPOS_AUMENTO) devuelve una copia modificada; None es la original."""
     img = leer_rgb(ruta)
     img = recortar_charola(img) if recorte == "charola" else recortar_centro(img)
     img = reescalar(img, ppm_foto)
     if jpeg:
         img = recomprimir_jpeg(img, jpeg)
+    if aumento:
+        img = aumentar(img, aumento, semilla=sum(map(ord, ruta)))
     return img

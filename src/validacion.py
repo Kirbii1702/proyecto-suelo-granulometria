@@ -95,7 +95,11 @@ def evaluar(fabrica: Callable, fotos: pd.DataFrame, etiquetas: pd.DataFrame, col
     fotos = fotos[fotos["split"] == "train"].reset_index(drop=True)
     Y = etiquetas.set_index("sample_id")[COLUMNAS]
     filas, oof = [], []
+    es_aug = fotos["aug"].values if "aug" in fotos else np.zeros(len(fotos), bool)
     for tr, te, clave in particiones(fotos, esquema):
+        te = te & ~es_aug  # las copias aumentadas solo entrenan; nunca se evalúan
+        if not te.any():
+            continue
         m = ajustar(fabrica, fotos[tr], Y, cols, nivel)
         P = predecir(m, fotos[te], cols, nivel)
         e = emd_por_muestra(Y.loc[P.index].values, P.values)

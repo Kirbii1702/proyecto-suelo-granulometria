@@ -35,6 +35,8 @@ class Experimento:
     nivel: str = "muestra"
     recorte: str = "charola"
     jpeg: int | None = None
+    aug: tuple = ()  # tipos de aumentación (imagenes.TIPOS_AUMENTO) para copias de entrenamiento
+    parches: int = 1  # cuadrícula n x n por foto; cada parche es un renglón (1 = foto completa)
     notas: str = ""
     extra: dict = field(default_factory=dict)
 
@@ -66,10 +68,37 @@ CATALOGO = [
                 recorte="centro"),
     Experimento("E13", "Ensamble: E07 + E08 + kNN", lambda: Ensamble(
         [_ridge_busqueda("logit")(), _pls_busqueda()(), KNNCurva(k=3)])),
+    # --- Ronda de mejora: cada uno cambia UNA cosa respecto a E09 (el mejor modelo lineal) ---
+    Experimento("E14", "E09 + copias con brillo distinto (0.8x / 1.2x)", _ridge_busqueda("logit"),
+                nivel="foto", aug=("brillo",)),
+    Experimento("E15", "E09 + copias rotadas 90/180/270 grados", _ridge_busqueda("logit"),
+                nivel="foto", aug=("rotacion",)),
+    Experimento("E16", "E09 + copias que simulan otra cámara (nitidez, ruido, color)", _ridge_busqueda("logit"),
+                nivel="foto", aug=("camara",)),
+    Experimento("E17", "E09 + las tres aumentaciones juntas", _ridge_busqueda("logit"),
+                nivel="foto", aug=("brillo", "rotacion", "camara")),
+    Experimento("E18", "E09 sin atributos de color", _ridge_busqueda("logit"),
+                nivel="foto", grupos=SIN_COLOR),
+    # --- Variantes de E16 (la mejor): cada una cambia una cosa respecto a E16 ---
+    Experimento("E19", "E16 con 4 copias de cámara por foto (en vez de 1)", _ridge_busqueda("logit"),
+                nivel="foto", aug=("camara", "camara1", "camara2", "camara3")),
+    Experimento("E20", "E16 solo con la parte de nitidez (sin color ni ruido)", _ridge_busqueda("logit"),
+                nivel="foto", aug=("nitidez",)),
+    Experimento("E21", "E16 solo con la parte de color y ruido (sin nitidez)", _ridge_busqueda("logit"),
+                nivel="foto", aug=("color",)),
+    Experimento("E22", "E16 con cambios más fuertes (más desenfoque, ruido y color)", _ridge_busqueda("logit"),
+                nivel="foto", aug=("fuerte",)),
+    # --- Entrenar por parches: más renglones por muestra ---
+    Experimento("E23", "E09 por parches 2x2 (cada foto = 4 renglones)", _ridge_busqueda("logit"),
+                nivel="foto", parches=2),
+    Experimento("E24", "E16 por parches 2x2 (parches + copia de cámara)", _ridge_busqueda("logit"),
+                nivel="foto", aug=("camara",), parches=2),
+    Experimento("E25", "E09 por parches 3x3 (cada foto = 9 renglones)", _ridge_busqueda("logit"),
+                nivel="foto", parches=3),
 ]
 POR_ID = {e.id: e for e in CATALOGO}
 
-COLUMNAS_BITACORA = ["id", "fecha", "descripcion", "grupos", "nivel", "recorte", "jpeg", "n_atributos",
+COLUMNAS_BITACORA = ["id", "fecha", "descripcion", "grupos", "nivel", "recorte", "jpeg", "aug", "parches", "n_atributos",
                      "hiperparametros", "cv_loso", "cv_loso_std", "cv_camara", "cv_camara_std",
                      "cv_letra", "segundos", "kaggle_public", "kaggle_private", "notas"]
 
@@ -110,6 +139,7 @@ def correr(exp: Experimento, fotos_att: pd.DataFrame, etiquetas: pd.DataFrame,
         "id": exp.id, "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "descripcion": exp.descripcion, "grupos": "+".join(exp.grupos) or "-",
         "nivel": exp.nivel, "recorte": exp.recorte, "jpeg": exp.jpeg or "",
+        "aug": "+".join(exp.aug), "parches": exp.parches,
         "n_atributos": len(cols) if exp.grupos else 0, "hiperparametros": hp,
         "segundos": round(time.time() - t0, 1), "notas": exp.notas,
     }
