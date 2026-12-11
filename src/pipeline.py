@@ -61,6 +61,10 @@ def generar_envio(exp_id: str | None = None, salida: Path = RAIZ / "submission.c
     modelo = ajustar(e.fabrica, fotos[fotos.split == "train"], etiquetas.set_index("sample_id"), cols, e.nivel)
     te = fotos[fotos.split == "test"]
     P = predecir(modelo, te, cols, e.nivel)
+    from .experimentos import posproceso
+    post = posproceso(e, te)  # p. ej. estereología medida en las fotos de prueba
+    if post is not None:
+        P = post(P)
     # ids sin fotos (no debería pasar): curva mediana de entrenamiento
     faltan = [s for s in prueba.sample_id if s not in P.index]
     if faltan:

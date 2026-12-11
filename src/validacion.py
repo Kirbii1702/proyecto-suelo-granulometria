@@ -70,7 +70,13 @@ def ajustar(fabrica: Callable, fotos_tr: pd.DataFrame, Y_muestra: pd.DataFrame,
         Y = Y_muestra.loc[X.index].values
         return fabrica().fit(X.values, Y, X.index.values)
     Y = Y_muestra.loc[fotos_tr["sample_id"]].values
-    return fabrica().fit(fotos_tr[cols].values, Y, fotos_tr["sample_id"].values)
+    m = fabrica()
+    extra = {}
+    if getattr(m, "usa_reales", False) and "aug" in fotos_tr:
+        # el ancla de extrapolación debe ver solo fotos reales: el desenfoque de las
+        # copias aumentadas hace que la textura parezca más gruesa de lo que es
+        extra["reales"] = ~fotos_tr["aug"].values.astype(bool)
+    return m.fit(fotos_tr[cols].values, Y, fotos_tr["sample_id"].values, **extra)
 
 
 def predecir(modelo, fotos_te: pd.DataFrame, cols: list[str], nivel: str) -> pd.DataFrame:
@@ -85,7 +91,7 @@ def predecir(modelo, fotos_te: pd.DataFrame, cols: list[str], nivel: str) -> pd.
 
 
 def evaluar(fabrica: Callable, fotos: pd.DataFrame, etiquetas: pd.DataFrame, cols: list[str],
-            esquema: str = "camara", nivel: str = "muestra") -> dict:
+            esquema: str = "camara", nivel: str = "muestra", post: Callable | None = None) -> dict:
     """Validación fuera-de-pliegue. Devuelve puntuación media, desviación y detalle.
 
     La puntuación es la EMD media por muestra (si una muestra se evalúa con
@@ -102,6 +108,8 @@ def evaluar(fabrica: Callable, fotos: pd.DataFrame, etiquetas: pd.DataFrame, col
             continue
         m = ajustar(fabrica, fotos[tr], Y, cols, nivel)
         P = predecir(m, fotos[te], cols, nivel)
+        if post is not None:  # corrección posterior que no se entrena (p. ej. estereología)
+            P = post(P)
         e = emd_por_muestra(Y.loc[P.index].values, P.values)
         for s, v in zip(P.index, e):
             filas.append({"sample_id": s, "clave": clave, "emd": v})

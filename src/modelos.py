@@ -21,6 +21,7 @@ from sklearn.linear_model import Ridge
 from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import StandardScaler
 
+from .config import SOPORTE
 from .metrica import emd, proyectar_curvas
 
 EPS = 0.005
@@ -179,6 +180,82 @@ class BusquedaInterna(BaseEstimator):
 
     def predict(self, X):
         return self.modelo_.predict(X)
+
+
+NIVELES_CUANTIL = np.array([2, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 98])  # % que pasa
+_LOGD = np.log10(SOPORTE)
+_LOG_MIN, _LOG_MAX = np.log10(0.0005), np.log10(200)  # extremos para cerrar la curva
+
+
+def curva_a_cuantiles(y):
+    """Diámetro (log10 mm) en el que la curva cruza cada nivel de NIVELES_CUANTIL."""
+    # se agrega un incremento minúsculo para que np.interp vea una curva estrictamente creciente
+    yy = np.maximum.accumulate(np.r_[0, y] + np.arange(len(y) + 1) * 1e-6)
+    return np.interp(NIVELES_CUANTIL, yy, np.r_[_LOG_MIN, _LOGD])
+
+
+def cuantiles_a_curva(q):
+    """Inverso de curva_a_cuantiles: lee el % que pasa en cada diámetro."""
+    xx = np.maximum.accumulate(np.r_[_LOG_MIN, np.sort(q), _LOG_MAX] + np.arange(len(q) + 2) * 1e-6)
+    return np.interp(_LOGD, xx, np.r_[0, NIVELES_CUANTIL, 100])
+
+
+class CuantilesUnAtributo(BaseEstimator):
+    """Regresión lineal de los diámetros-cuantil (en log10 mm) contra UN atributo.
+
+    Por qué así: con un solo atributo de escala y un objetivo en log(d), la
+    recta sigue subiendo fuera del rango de entrenamiento, es decir, SÍ
+    extrapola a suelos más gruesos. Un Ridge con 69 atributos, en cambio,
+    encoge la predicción hacia la media de entrenamiento.
+    """
+
+    def __init__(self, idx=0, alpha=0.1):
+        self.idx, self.alpha = idx, alpha
+
+    def fit(self, X, Y, grupos=None):
+        x = np.asarray(X, float)[:, [self.idx]]
+        self.esc_ = StandardScaler().fit(x)
+        Q = np.array([curva_a_cuantiles(y) for y in np.asarray(Y, float)])
+        self.reg_ = Ridge(alpha=self.alpha).fit(self.esc_.transform(x), Q)
+        return self
+
+    def predict(self, X):
+        x = np.asarray(X, float)[:, [self.idx]]
+        Q = self.reg_.predict(self.esc_.transform(x))
+        return proyectar_curvas(np.array([cuantiles_a_curva(q) for q in Q]))
+
+
+class ConAncla(BaseEstimator):
+    """Modelo base + "ancla de extrapolación" para suelos más gruesos que el entrenamiento.
+
+    Si el atributo de escala de una foto pasa el máximo visto en entrenamiento,
+    la predicción se mueve hacia CuantilesUnAtributo con un peso que crece
+    linealmente: 0 en el máximo y 1 a `ancho` unidades más allá. Dentro del rango
+    de entrenamiento el resultado es exactamente el del modelo base.
+    Idea tomada de la libreta pública de Sadam Torres (citada en el README).
+    """
+
+    usa_reales = True  # validacion.ajustar le indica qué renglones son fotos reales (no aumentadas)
+
+    def __init__(self, base, idx, ancho=0.5):
+        self.base, self.idx, self.ancho = base, idx, ancho
+
+    def fit(self, X, Y, grupos=None, reales=None):
+        X, Y = np.asarray(X, float), np.asarray(Y, float)
+        self.base_ = self.base.fit(X, Y, grupos)
+        # El ancla y el máximo se calculan solo con fotos reales: las copias
+        # aumentadas (desenfocadas) inflarían el atributo de escala.
+        r = np.ones(len(X), bool) if reales is None else np.asarray(reales, bool)
+        self.ancla_ = CuantilesUnAtributo(self.idx).fit(X[r], Y[r])
+        self.max_ = X[r, self.idx].max()
+        return self
+
+    def peso(self, X):
+        return np.clip((np.asarray(X, float)[:, self.idx] - self.max_) / self.ancho, 0, 1)
+
+    def predict(self, X):
+        w = self.peso(X)[:, None]
+        return proyectar_curvas((1 - w) * self.base_.predict(X) + w * self.ancla_.predict(X))
 
 
 class Ensamble(BaseEstimator):

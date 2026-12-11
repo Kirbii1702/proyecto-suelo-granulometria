@@ -15,9 +15,11 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
-from .atributos import GRUPOS, columnas_de
+from functools import lru_cache
+
+from .atributos import GRUPOS, calcular_atributos, columnas_de
 from .config import BITACORA
-from .modelos import (BusquedaInterna, CurvaConstante, Ensamble, KNNCurva, PLSCurva,
+from .modelos import (BusquedaInterna, ConAncla, CurvaConstante, Ensamble, KNNCurva, PLSCurva,
                       RidgeCurva, Uniforme)
 from .validacion import ajustar, evaluar
 
@@ -39,12 +41,36 @@ class Experimento:
     jpeg: int | None = None
     aug: tuple = ()  # tipos de aumentación (imagenes.TIPOS_AUMENTO) para copias de entrenamiento
     parches: int = 1  # cuadrícula n x n por foto; cada parche es un renglón (1 = foto completa)
+    estereo: tuple = ()        # columnas donde se mezcla la curva estereológica (estereologia.py)
+    peso_estereo: float = 0.5  # peso de la estereología en esas columnas
+    finos_arena: float | None = None  # % < 0.063 mm supuesto para arenas limpias (None = no se usa)
+    forma_arena: bool = False         # en arenas, 0.2 mm interpolado en log(d) entre 0.063 y 0.63 mm
     notas: str = ""
     extra: dict = field(default_factory=dict)
 
 
 def _ridge_busqueda(objetivo):
     return lambda: BusquedaInterna(lambda alpha: RidgeCurva(alpha=alpha, objetivo=objetivo), ALPHAS)
+
+
+@lru_cache(maxsize=None)  # se llama en cada pliegue; la respuesta no cambia
+def _indice(columna: str, grupos=TODOS) -> int:
+    """Posición de un atributo dentro de las columnas de un experimento.
+
+    Los modelos reciben matrices sin nombres, así que el ancla necesita saber en
+    qué columna está su atributo. Se calcula con una imagen de ruido, porque el
+    orden de las columnas es el orden en que calcular_atributos las produce.
+    """
+    rng = np.random.default_rng(0)
+    claves = calcular_atributos(rng.integers(0, 255, (400, 400, 3), dtype=np.uint8), grupos).keys()
+    return columnas_de(list(claves), grupos).index(columna)
+
+
+def _con_ancla(grupos=TODOS):
+    """E16 + ancla de extrapolación con el centro de escala de la textura (DoG)."""
+    def fabrica():
+        return ConAncla(_ridge_busqueda("logit")(), idx=_indice("dog_centro_log2mm", grupos))
+    return fabrica
 
 
 def _pls_busqueda():
@@ -103,10 +129,25 @@ CATALOGO = [
                 nivel="foto", aug=("camara",), grupos=SIN_LBP),
     Experimento("E27", "E16 sin LBP ni color", _ridge_busqueda("logit"),
                 nivel="foto", aug=("camara",), grupos=SIN_LBP_NI_COLOR),
+    # --- Correcciones físicas (libreta de Sadam Torres): suelos fuera del rango de entrenamiento ---
+    Experimento("E28", "E16 + ancla de extrapolación (1 atributo de escala) para suelos más gruesos",
+                _con_ancla(), nivel="foto", aug=("camara",)),
+    Experimento("E29", "E28 + estereología de granos mezclada 50/50 en 6.3 y 20 mm",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("6.3", "20")),
+    # 2 mm solo se mezcla donde mide >= 25 px (fotos de prueba a 14 px/mm), la misma
+    # resolución a la que la estereología se validó en entrenamiento (6.3 mm a 4.5 px/mm)
+    Experimento("E30", "E29 + estereología también en 2 mm (solo donde 2 mm mide >= 25 px)",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20")),
+    Experimento("E31", "E30 + supuesto de arena limpia: 5 % de finos si la estereología ve arena",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), finos_arena=5.0,
+                notas="supuesto físico no validable con entrenamiento"),
+    Experimento("E32", "E31 + en arenas, 0.2 mm interpolado en log(d) entre 0.063 y 0.63 mm",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), finos_arena=5.0,
+                forma_arena=True, notas="comprobado solo con H616 (50.3 vs 47.7 real)"),
 ]
 POR_ID = {e.id: e for e in CATALOGO}
 
-COLUMNAS_BITACORA = ["id", "fecha", "descripcion", "grupos", "nivel", "recorte", "jpeg", "aug", "parches", "n_atributos",
+COLUMNAS_BITACORA = ["id", "fecha", "descripcion", "grupos", "nivel", "recorte", "jpeg", "aug", "parches", "estereo", "n_atributos",
                      "hiperparametros", "cv_loso", "cv_loso_std", "cv_camara", "cv_camara_std",
                      "cv_letra", "segundos", "kaggle_public", "kaggle_private", "notas"]
 
@@ -138,7 +179,8 @@ def correr(exp: Experimento, fotos_att: pd.DataFrame, etiquetas: pd.DataFrame,
     """Evalúa un experimento con los esquemas pedidos y lo anota en la bitácora."""
     t0 = time.time()
     cols = columnas_de(fotos_att.columns, exp.grupos) if exp.grupos else ["ppm"]
-    res = {e: evaluar(exp.fabrica, fotos_att, etiquetas, cols, e, exp.nivel) for e in esquemas}
+    post = posproceso(exp, fotos_att[fotos_att.split == "train"])
+    res = {e: evaluar(exp.fabrica, fotos_att, etiquetas, cols, e, exp.nivel, post) for e in esquemas}
     # hiperparámetro elegido al entrenar con TODO el entrenamiento
     final = ajustar(exp.fabrica, fotos_att[fotos_att.split == "train"],
                     etiquetas.set_index("sample_id"), cols, exp.nivel)
@@ -148,6 +190,9 @@ def correr(exp: Experimento, fotos_att: pd.DataFrame, etiquetas: pd.DataFrame,
         "descripcion": exp.descripcion, "grupos": "+".join(exp.grupos) or "-",
         "nivel": exp.nivel, "recorte": exp.recorte, "jpeg": exp.jpeg or "",
         "aug": "+".join(exp.aug), "parches": exp.parches,
+        "estereo": (f"{'+'.join(exp.estereo)} ({exp.peso_estereo})" if exp.estereo else "")
+                   + (f"; finos arena {exp.finos_arena}%" if exp.finos_arena is not None else "")
+                   + ("; forma arena" if exp.forma_arena else ""),
         "n_atributos": len(cols) if exp.grupos else 0, "hiperparametros": hp,
         "segundos": round(time.time() - t0, 1), "notas": exp.notas,
     }
@@ -160,7 +205,30 @@ def correr(exp: Experimento, fotos_att: pd.DataFrame, etiquetas: pd.DataFrame,
     return {"fila": fila, "resultados": res, "modelo_final": final, "cols": cols}
 
 
+def posproceso(exp: Experimento, fotos: pd.DataFrame):
+    """Corrección que se aplica a las curvas ya predichas (None si el experimento no tiene).
+
+    La estereología no se entrena: se mide en las fotos de las mismas muestras que
+    se predicen, así que en validación no hay fuga.
+    """
+    if not exp.estereo:
+        return None
+    from .estereologia import finos_de_arena, forma_de_arena, mezclar, por_muestra
+    S = por_muestra(fotos)
+
+    def post(P):
+        P = mezclar(P, S, exp.estereo, exp.peso_estereo)
+        if exp.finos_arena is not None:
+            P = finos_de_arena(P, S, exp.finos_arena)
+        if exp.forma_arena:
+            P = forma_de_arena(P, S)
+        return P
+    return post
+
+
 def _hiperparametros(m) -> str:
+    if isinstance(m, ConAncla):
+        return f"{_hiperparametros(m.base_)}; ancho={m.ancho}"
     if isinstance(m, BusquedaInterna):
         return f"{m.nombre}={m.mejor_}"
     if isinstance(m, Ensamble):
