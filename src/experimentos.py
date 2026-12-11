@@ -45,6 +45,7 @@ class Experimento:
     peso_estereo: float = 0.5  # peso de la estereología en esas columnas
     finos_arena: float | None = None  # % < 0.063 mm supuesto para arenas limpias (None = no se usa)
     forma_arena: bool = False         # en arenas, 0.2 mm interpolado en log(d) entre 0.063 y 0.63 mm
+    calibrado_9px: bool = False       # usar también la estereología a ~9 px, corregida con una recta
     notas: str = ""
     extra: dict = field(default_factory=dict)
 
@@ -144,6 +145,11 @@ CATALOGO = [
     Experimento("E32", "E31 + en arenas, 0.2 mm interpolado en log(d) entre 0.063 y 0.63 mm",
                 _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), finos_arena=5.0,
                 forma_arena=True, notas="comprobado solo con H616 (50.3 vs 47.7 real)"),
+    # En entrenamiento 2 mm mide ~9 px; en prueba 0.63 mm mide ~9 px. La recta que corrige
+    # el sesgo se aprende en entrenamiento (2 mm) y se aplica en prueba (0.63 mm).
+    Experimento("E33", "E32 + estereología a ~9 px calibrada con una recta (0.63 mm en prueba)",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), finos_arena=5.0,
+                forma_arena=True, calibrado_9px=True),
 ]
 POR_ID = {e.id: e for e in CATALOGO}
 
@@ -192,7 +198,8 @@ def correr(exp: Experimento, fotos_att: pd.DataFrame, etiquetas: pd.DataFrame,
         "aug": "+".join(exp.aug), "parches": exp.parches,
         "estereo": (f"{'+'.join(exp.estereo)} ({exp.peso_estereo})" if exp.estereo else "")
                    + (f"; finos arena {exp.finos_arena}%" if exp.finos_arena is not None else "")
-                   + ("; forma arena" if exp.forma_arena else ""),
+                   + ("; forma arena" if exp.forma_arena else "")
+                   + ("; calibrado 9px" if exp.calibrado_9px else ""),
         "n_atributos": len(cols) if exp.grupos else 0, "hiperparametros": hp,
         "segundos": round(time.time() - t0, 1), "notas": exp.notas,
     }
@@ -205,19 +212,25 @@ def correr(exp: Experimento, fotos_att: pd.DataFrame, etiquetas: pd.DataFrame,
     return {"fila": fila, "resultados": res, "modelo_final": final, "cols": cols}
 
 
-def posproceso(exp: Experimento, fotos: pd.DataFrame):
+def posproceso(exp: Experimento, fotos: pd.DataFrame, fotos_tr: pd.DataFrame | None = None):
     """Corrección que se aplica a las curvas ya predichas (None si el experimento no tiene).
 
     La estereología no se entrena: se mide en las fotos de las mismas muestras que
-    se predicen, así que en validación no hay fuga.
+    se predicen, así que en validación no hay fuga. La calibración a ~9 px sí usa
+    etiquetas: se ajusta con `fotos_tr` dejando fuera la muestra que se corrige.
     """
     if not exp.estereo:
         return None
-    from .estereologia import finos_de_arena, forma_de_arena, mezclar, por_muestra
+    from . import datos
+    from .estereologia import corregir_9px, finos_de_arena, forma_de_arena, mezclar, por_muestra
     S = por_muestra(fotos)
+    fotos_tr = fotos if fotos_tr is None else fotos_tr
+    etiquetas = datos.cargar_etiquetas().set_index("sample_id")
 
     def post(P):
         P = mezclar(P, S, exp.estereo, exp.peso_estereo)
+        if exp.calibrado_9px:
+            P = corregir_9px(P, fotos, fotos_tr, etiquetas, exp.peso_estereo)
         if exp.finos_arena is not None:
             P = finos_de_arena(P, S, exp.finos_arena)
         if exp.forma_arena:

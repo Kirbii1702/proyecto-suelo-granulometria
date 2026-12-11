@@ -192,6 +192,61 @@ def mezclar(P: pd.DataFrame, S: pd.DataFrame, columnas, peso: float) -> pd.DataF
     return pd.DataFrame(proyectar_curvas(P.values), index=P.index, columns=P.columns)
 
 
+PX_CALIBRADO = (7, 12)  # rango de px por diámetro donde se usa la calibración (~9 px)
+
+
+def _a_9px(fotos: pd.DataFrame) -> pd.DataFrame:
+    """Valor estereológico por muestra en los diámetros que miden ~9 px en la foto.
+
+    A esa resolución la estereología está sesgada (los granos se ven más grandes
+    de lo que son), pero el sesgo es parecido en cualquier foto con la misma
+    cantidad de px por diámetro. Columnas: (diámetro, valor) en formato largo.
+    """
+    st = estereologia(fotos)
+    filas = []
+    for c, d in zip(COLUMNAS, SOPORTE):
+        px = d * st["ppm_trabajo"]
+        m = (px >= PX_CALIBRADO[0]) & (px <= PX_CALIBRADO[1])
+        if m.any():
+            v = st[m].groupby("sample_id")[f"st_{c}"].mean()
+            filas.append(pd.DataFrame({"sample_id": v.index, "columna": c, "st": v.values}))
+    return pd.concat(filas, ignore_index=True) if filas else pd.DataFrame(columns=["sample_id", "columna", "st"])
+
+
+def calibracion_9px(fotos_tr: pd.DataFrame, etiquetas: pd.DataFrame, excluir=None):
+    """Recta real = a + b * estereología a ~9 px, ajustada con las etiquetas de entrenamiento.
+
+    En entrenamiento el diámetro que mide ~9 px es 2 mm (a ~4.5 px/mm); en prueba
+    es 0.63 mm (a 14 px/mm). `excluir` quita una muestra del ajuste (para que la
+    validación no use la etiqueta de la muestra que se corrige).
+    """
+    L = _a_9px(fotos_tr)
+    if excluir is not None:
+        L = L[L.sample_id != excluir]
+    y = [etiquetas.loc[s, c] for s, c in zip(L.sample_id, L.columna)]
+    b, a = np.polyfit(L.st.values, np.asarray(y, float), 1)
+    return a, b
+
+
+def corregir_9px(P: pd.DataFrame, fotos: pd.DataFrame, fotos_tr: pd.DataFrame,
+                 etiquetas: pd.DataFrame, peso: float = 0.5) -> pd.DataFrame:
+    """Mezcla en P la estereología calibrada de los diámetros que miden ~9 px.
+
+    Si las muestras de P son de entrenamiento, la recta se ajusta sin cada una
+    (dejar-una-fuera); si son de prueba, con todo el entrenamiento.
+    """
+    from .metrica import proyectar_curvas
+    P = P.copy()
+    L = _a_9px(fotos)
+    cal_total = calibracion_9px(fotos_tr, etiquetas)
+    for s, c, v in zip(L.sample_id, L.columna, L.st):
+        if s not in P.index:
+            continue
+        a, b = calibracion_9px(fotos_tr, etiquetas, excluir=s) if s in etiquetas.index else cal_total
+        P.loc[s, c] = (1 - peso) * P.loc[s, c] + peso * float(np.clip(a + b * v, 0, 100))
+    return pd.DataFrame(proyectar_curvas(P.values), index=P.index, columns=P.columns)
+
+
 def es_arena(P: pd.DataFrame, S: pd.DataFrame, umbral_2mm: float = 85) -> np.ndarray:
     """True donde la estereología (con buena resolución) ve >= umbral_2mm % bajo 2 mm."""
     return (S.reindex(P.index)["2"] >= umbral_2mm).values
