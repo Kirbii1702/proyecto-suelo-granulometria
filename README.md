@@ -5,7 +5,7 @@ Competencia: [Predicting Soil Grain Size Distributions from Images](https://www.
 
 | Integrante | Usuario de Kaggle | Qué hizo |
 |---|---|---|
-| José Emilio Angulo Bermúdez | ⟨LLENAR⟩ | Proyecto individual: todo (exploración, validación, experimentos E00–E38, envíos a Kaggle y reporte), con la asistencia de IA declarada en la sección 8. |
+| José Emilio Angulo Bermúdez | Jose Emilio Angulo | Proyecto individual: todo (exploración, validación, experimentos E00–E38, envíos a Kaggle y reporte), con la asistencia de IA declarada en la sección 8. |
 
 ---
 
