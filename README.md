@@ -51,7 +51,7 @@ Los hiperparámetros se eligen con **validación anidada** (dentro de cada plieg
 
 **La fuga, medida.** Con el mismo modelo (E07 a nivel foto), 5 pliegues al azar por foto dan 33.66 de EMD contra 39.74 dejando fuera la muestra (libreta 02). La primera cifra es falsa: el modelo ya vio otras fotos de la misma muestra.
 
-**Validación vs leaderboard** (de `experimentos.csv`; 4 envíos de experimentos distintos):
+**Validación vs leaderboard** (de `experimentos.csv`; 6 envíos de experimentos distintos):
 
 | Experimento | EMD `loso` | EMD `camara` | Kaggle público | Kaggle privado |
 |---|---|---|---|---|
@@ -59,8 +59,12 @@ Los hiperparámetros se eligen con **validación anidada** (dentro de cada plieg
 | E03 kNN k=3 | 46.48 | 42.40 | 85.10 | 94.04 |
 | E09 Ridge logit, a nivel foto | 39.74 | 48.51 | 57.63 | 47.59 |
 | E13 ensamble E07 + E08 + kNN | 43.72 | 50.69 | 59.96 | 76.85 |
+| E16 E09 + copias que simulan otra cámara | 37.95 | 40.72 | 60.67 | 47.23 |
+| E26 E16 sin atributos LBP | 38.02 | 40.13 | 67.26 | 56.38 |
 
 **¿Ordenan igual?** No. En `camara` el orden es E03 < E09 < E13 < E02; en la tabla privada es E09 < E02 < E13 < E03. El mejor en validación (E03) fue el peor en Kaggle privado, incluso peor que la curva mediana sin imagen. Lo que observamos: kNN solo puede devolver curvas de entrenamiento y, en la prueba, 7 de las 10 muestras recibieron exactamente la misma curva (las Airbus y las Kleinkummerfeld), lo que sugiere que las fotos de iPhone se parecen a una sola muestra de entrenamiento y que el modelo no distingue entre ellas. Es una hipótesis, no la comprobamos. Otros candidatos: la prueba tiene solo 10 muestras (mucho ruido entre público y privado, E02 pasa de 90.3 a 68.9) y los iPhones fotografían distinto de las cámaras de entrenamiento. Además E03 tenía la desviación más alta en validación (33.8). Por regla, el modelo se elige por validación y no por el leaderboard; esto queda como un hallazgo del reporte.
+
+Lo mismo pasó en la segunda ronda: E26 y E16 están empatados en `camara` (40.13 vs 40.72, diferencia mucho menor que un error estándar ≈ 5.7), pero en la tabla privada E26 quedó 9 puntos peor (56.38 vs 47.23). Con 10 muestras de prueba, una sola muestra difícil puede mover tanto el puntaje (sección 4, "Diagnóstico de la prueba").
 
 ## 4. La línea base y la ruta de mejora
 
@@ -85,10 +89,42 @@ Bitácora completa: [`experimentos.csv`](experimentos.csv) (un renglón por expe
 
 Con 24 muestras, el error estándar de `camara` ronda 4.6–6.9 (std/√24), así que solo cuentan como mejora las diferencias mayores a ese valor.
 
+**Segunda ronda: aumentación y parches (E14–E27).** Todos parten de E09 (Ridge logit a nivel foto). Las copias aumentadas solo se usan para entrenar: nunca entran a un pliegue de evaluación ([`src/validacion.py`](src/validacion.py)), y se generan solo para fotos de entrenamiento ([`src/imagenes.py`](src/imagenes.py), función `aumentar`). Referencia: E09 = 48.51 en `camara`; un error estándar ≈ 5.5.
+
+| Id | Cambio | Atributos | EMD `camara` | ¿Funcionó? |
+|---|---|---|---|---|
+| E14 | + copia con brillo 0.8× / 1.2× | 69 | 49.21 | no (+0.7 respecto a E09) |
+| E15 | + copia rotada 90/180/270° | 69 | 48.19 | no (−0.3) |
+| E16 | + copia que simula otra cámara (desenfoque, ruido, balance de color) | 69 | 40.72 | sí (−7.8 respecto a E09, ≈ 1.4 errores estándar); en Kaggle privado 47.23, el mejor envío |
+| E17 | las tres aumentaciones juntas | 69 | 40.82 | no respecto a E16 (+0.1) |
+| E18 | E09 sin color | 62 | 46.81 | no (−1.7 respecto a E09) |
+| E19 | 4 copias de cámara por foto en vez de 1 | 69 | 42.82 | no (+2.1 respecto a E16) |
+| E20 | solo la parte de nitidez de E16 | 69 | 47.39 | no: la nitidez sola no basta |
+| E21 | solo la parte de color y ruido de E16 | 69 | 49.12 | no: el color solo tampoco; se necesitan las dos |
+| E22 | aumentación de cámara más fuerte | 69 | 40.99 | no respecto a E16 (+0.3) |
+| E23 | parches 2×2 (cada foto = 4 renglones) | 69 | 46.56 | no (−2.0 respecto a E09) |
+| E24 | parches 2×2 + copia de cámara | 69 | 40.94 | no respecto a E16 (+0.2) |
+| E25 | parches 3×3 | 69 | 45.99 | no (−2.5 respecto a E09) |
+| E26 | E16 sin LBP | 49 | 40.13 | empate con E16 (−0.6); en Kaggle privado 56.38, peor que E16 |
+| E27 | E16 sin LBP ni color | 42 | 45.85 | no (+5.1 respecto a E16) |
+
+La única mejora de la segunda ronda es la **aumentación de cámara** (E16). Lo demás queda dentro de un error estándar de E09 o de E16.
+
+**Diagnóstico de la prueba** (script de análisis sobre los atributos de E16; no usa etiquetas de prueba porque no existen). Medimos, para cada muestra de prueba, su distancia al vecino más cercano de entrenamiento en el espacio estandarizado de atributos, dividida entre la distancia típica entre muestras de entrenamiento:
+- **Todas las muestras de prueba están fuera de la nube de entrenamiento**: entre 2.3 y 7.4 veces la distancia típica. Los modelos extrapolan en las 10.
+- **HPC_Muenster es la más rara** (7.35 veces; 45 % de sus atributos fuera del rango de entrenamiento; sus fotos varían mucho entre sí). Los modelos no se ponen de acuerdo con ella: su D50 predicho va de 1.0 a 4.3 mm según el modelo.
+- **Las 7 muestras de iPhone 16 tienen el mismo vecino más cercano** (H666), lo que explica que kNN (E03) les diera la misma curva.
+- **Los grupos que más se desplazan** entre entrenamiento y prueba son LBP (distancia 4.35) y color (4.27). Por eso probamos E26 y E27: quitar LBP acerca la prueba (distancia mediana de 2.86 a 2.42; atributos fuera de rango de 26 % a 21 %) sin perder validación, pero en Kaggle privado empeoró; quitar también el color empeora la validación y deja a HPC_Muenster aún más lejos (12.94).
+- **En entrenamiento**, las muestras con más error fuera de pliegue son H038 (125), H037 (93) y H516 (77): D50 intermedio, justo en el hueco entre suelos finos y gruesos (sección 2).
+
 **Lo que no funcionó y por qué:**
 - **kNN (E03).** Fue el mejor en validación (42.40) y el peor en Kaggle privado (94.04). Lo que sí vimos: devuelve curvas de entrenamiento, no extrapola, y 7 de 10 muestras de prueba recibieron la misma curva. Por qué en validación no se notó es hipótesis nuestra (quizá las muestras dejadas fuera sí tienen vecinos parecidos), no la comprobamos.
 - **La cadena de ajustes lineales (E05 → E08).** Más atributos, alpha anidado, logit y PLS cambiaron `camara` en 0.3 a 2.2 puntos, todo dentro de un error estándar: con 24 muestras no podemos distinguirlos. PLS (E08) fue el más malo (60.24). Lo que sí ayudó fue entrenar con más renglones, a nivel foto (E09).
 - **Armonizar la cámara (E10, E11, E12).** Quitar el color, recomprimir a JPEG y recortar al centro no movieron `camara` (cambios de 0.4 a 1.1). El color sí depende más de la cámara que de la muestra (ANOVA, sección 2), pero eliminarlo no mejoró la validación por cámara.
+- **Brillo y rotación (E14, E15).** No movieron `camara`. Nuestra explicación (no comprobada): casi todos los atributos de textura son relativos (fracciones de energía, histogramas normalizados), así que un cambio de brillo apenas los mueve, y la rotación no cambia la granulometría ni lo que la cámara distorsiona. Lo que sí ayudó fue simular **la cámara** (E16), y solo con nitidez y color juntos (E20 y E21 por separado no bastan).
+- **Más aumentación (E17, E19, E22).** Juntar las tres, poner 4 copias por foto o hacer la distorsión más fuerte no mejoró a E16; con 24 muestras, el límite no es el número de renglones.
+- **Parches (E23–E25).** Dividir cada foto en 2×2 o 3×3 bajó `camara` 2.0–2.5 respecto a E09, menos de un error estándar; combinado con la aumentación (E24) empata con E16 y tarda el triple.
+- **Quitar LBP (E26).** Empata con E16 en validación con 20 atributos menos y acerca la prueba al entrenamiento, pero en Kaggle privado quedó 9 puntos peor (56.38 vs 47.23). Nuestra hipótesis era que LBP es ruido de cámara; el resultado privado no la apoya, aunque con 10 muestras no podemos descartarla.
 - **El esquema `letra`.** Es muy inestable (de 48 a 164 según el modelo) porque los pliegues dejan fuera grupos enteros de muestras; no lo usamos para elegir.
 
 ## 5. El modelo final
@@ -97,9 +133,10 @@ Con 24 muestras, el error estándar de `camara` ronda 4.6–6.9 (std/√24), as�
 
 1. **Preprocesamiento** ([`src/imagenes.py`](src/imagenes.py)): se detecta la charola por similitud de color en Lab, se recorta con un margen de 3 % y se reescala a 4.5 px/mm con `INTER_AREA`.
 2. **Atributos** ([`src/atributos.py`](src/atributos.py), 69 por foto) en unidades físicas: fracción de energía por banda de diferencias de gaussianas (σ = 0.25–16 mm), espectro de potencia radial por bandas de ciclos/mm y su pendiente, desviación estándar local en ventanas de 1–16 mm, estadísticas del gradiente, histogramas LBP (radios 1 y 3 px), propiedades GLCM (distancias 1–8 px) y color en Lab/HSV.
-3. **Modelo** ([`src/modelos.py`](src/modelos.py)): atributos estandarizados → Ridge → logit(F/100) en los 10 primeros puntos → sigmoide → proyección isotónica a curva válida.
-4. **Hiperparámetros**: alpha ∈ {0.3, 1, 3, 10, 30, 100, 300} elegido por LOSO interno (anidado). Elegido con todo el entrenamiento: ⟨LLENAR, columna `hiperparametros`⟩.
-5. **Tiempo**: extraer atributos ⟨LLENAR⟩ min (una vez, luego queda en caché); entrenar y predecir < 1 s.
+3. **Aumentación** (E16 y E26): por cada foto de entrenamiento se agrega una copia que simula otra cámara (desenfoque gaussiano o bajar y volver a subir la resolución, al azar; luego balance de blancos por canal, ruido y gamma; función `aumentar` en [`src/imagenes.py`](src/imagenes.py)). Las copias solo entrenan.
+4. **Modelo** ([`src/modelos.py`](src/modelos.py)): un renglón por foto, atributos estandarizados → Ridge → logit(F/100) en los 10 primeros puntos → sigmoide → proyección isotónica a curva válida; la curva de una muestra es el promedio de sus fotos.
+5. **Hiperparámetros**: alpha ∈ {0.3, 1, 3, 10, 30, 100, 300} elegido por LOSO interno (anidado). Elegido con todo el entrenamiento: ⟨LLENAR, columna `hiperparametros`⟩.
+6. **Tiempo**: extraer atributos ⟨LLENAR⟩ min (una vez, luego queda en caché); entrenar y predecir < 1 s.
 
 ## 6. El resultado
 
@@ -111,16 +148,18 @@ Con 24 muestras, el error estándar de `camara` ronda 4.6–6.9 (std/√24), as�
 | Lugar equivalente (tabla privada) | ⟨LLENAR según el envío final⟩ de 1 071 equipos (`python -m src.lugar <privada>`) |
 | Línea base trivial (curva uniforme) en Kaggle | ⟨LLENAR: E00 no se envió⟩ |
 
-Lugar equivalente de los 4 envíos realizados (tabla privada, 1 071 equipos, menor EMD es mejor):
+Lugar equivalente de los 6 envíos realizados (tabla privada, 1 071 equipos, menor EMD es mejor):
 
 | Envío | Privado | Lugar | Percentil |
 |---|---|---|---|
+| E16 | 47.23 | 454 | 42.4 % |
 | E09 | 47.59 | 456 | 42.6 % |
+| E26 | 56.38 | 545 | 50.9 % |
 | E02 | 68.94 | 805 | 75.2 % |
 | E13 | 76.85 | 949 | 88.6 % |
 | E03 | 94.04 | 1044 | 97.5 % |
 
-Nota de honestidad: por la regla del proyecto (elegir por `camara`), el candidato por validación sería E03, que fue el peor en la tabla privada. Elegir E09 como final por su resultado en Kaggle contradice esa regla y hay que decirlo así en el reporte.
+Nota de honestidad: en la primera ronda, el candidato por validación era E03, que fue el peor en la tabla privada. Después de la segunda ronda, los mejores en `camara` son E26 (40.13) y E16 (40.72), empatados dentro de un error estándar; E16 además fue el mejor en la tabla privada. Si se elige E16 sobre E26, el argumento válido es el empate en validación (y que usa el conjunto completo de atributos, sin quitar nada), no su resultado en Kaggle.
 
 Capturas: [`leaderboard/envio_final.png`](leaderboard/) y [`leaderboard/tabla.png`](leaderboard/).
 
@@ -129,7 +168,8 @@ Capturas: [`leaderboard/envio_final.png`](leaderboard/) y [`leaderboard/tabla.pn
 - **Estereología de granos**: segmentar granos a resolución nativa en las fotos de prueba (14–20 px/mm permite ver arena de 0.2 mm) y convertir áreas a fracción de masa (principio de Delesse), sin entrenamiento, para la parte gruesa de la curva.
 - **Extrapolación a suelos más gruesos** que cualquiera de entrenamiento (cantos): un modelo de un solo atributo de escala que extrapole linealmente en log(d).
 - **Embeddings de una CNN preentrenada** (p. ej. DINOv2 o ConvNeXt congelados) con Ridge encima, validados con el mismo esquema de cámara cruzada.
-- **Aumentación de cámara**: simular otras resoluciones, ruido y balance de blancos en entrenamiento.
+- **Aumentación de cámara más realista**: ya la probamos (E16, la única mejora de la segunda ronda), pero con distorsiones genéricas. Con más tiempo, imitaríamos las cámaras de prueba (iPhone 14 / 16) midiendo su nitidez y su color en las fotos de prueba, sin usar etiquetas.
+- **Tratar aparte las muestras fuera de distribución** como HPC_Muenster (sección 4): detectar cuándo una muestra está lejos de todo el entrenamiento y predecir con un modelo más conservador.
 - Más envíos para medir mejor la relación validación–leaderboard.
 
 ## 8. Equipo y uso de IA
