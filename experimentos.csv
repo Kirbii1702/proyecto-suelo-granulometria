@@ -1,5 +1,5 @@
 id,fecha,descripcion,grupos,nivel,recorte,jpeg,aug,parches,estereo,n_atributos,hiperparametros,cv_loso,cv_loso_std,cv_camara,cv_camara_std,cv_letra,segundos,kaggle_public,kaggle_private,notas
-E00,2026-12-10 05:10,Línea base trivial de Kaggle (curva uniforme),-,muestra,charola,,,,,0,-,102.023,20.837,102.023,20.837,102.023,0.1,,,
+E00,2026-12-10 05:10,Línea base trivial de Kaggle (curva uniforme),-,muestra,charola,,,,,0,-,102.023,20.837,102.023,20.837,102.023,0.1,125.64186,113.40582,
 E01,2026-12-10 05:10,Curva media de entrenamiento (sin imagen),-,muestra,charola,,,,,0,-,89.889,25.802,89.915,24.979,119.221,0.1,,,
 E02,2026-12-10 05:10,Curva mediana de entrenamiento (óptima en L1),-,muestra,charola,,,,,0,-,97.248,38.749,99.527,30.435,122.142,0.1,90.28095,68.94012,
 E03,2026-12-10 05:10,kNN k=3 sobre todos los atributos,dog+fft+std+grad+lbp+glcm+color,muestra,charola,,,,,69,k=3,46.482,40.115,42.396,33.797,116.722,0.4,85.10368,94.03961,

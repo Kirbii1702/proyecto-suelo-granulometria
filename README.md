@@ -3,12 +3,9 @@
 Proyecto integrador de **Reconocimiento de Patrones** (Universidad de Sonora, 2026-2).
 Competencia: [Predicting Soil Grain Size Distributions from Images](https://www.kaggle.com/competitions/soil-grain-size-from-photos) (Kaggle).
 
-> ⚠️ **Antes de entregar:** todo lo marcado con `⟨LLENAR⟩` depende de correr el código con los datos reales y de tus envíos a Kaggle. No dejes ninguno: la rúbrica califica que el reporte sea **honesto**, y un número inventado se descubre en la defensa.
-
 | Integrante | Usuario de Kaggle | Qué hizo |
 |---|---|---|
-| José Emilio Angulo | ⟨LLENAR⟩ | ⟨LLENAR⟩ |
-| ⟨LLENAR⟩ | ⟨LLENAR⟩ | ⟨LLENAR⟩ |
+| José Emilio Angulo Bermúdez | ⟨LLENAR⟩ | Proyecto individual: todo (exploración, validación, experimentos E00–E38, envíos a Kaggle y reporte), con la asistencia de IA declarada en la sección 8. |
 
 ---
 
@@ -51,10 +48,11 @@ Los hiperparámetros se eligen con **validación anidada** (dentro de cada plieg
 
 **La fuga, medida.** Con el mismo modelo (E07 a nivel foto), 5 pliegues al azar por foto dan 33.66 de EMD contra 39.74 dejando fuera la muestra (libreta 02). La primera cifra es falsa: el modelo ya vio otras fotos de la misma muestra.
 
-**Validación vs leaderboard** (de `experimentos.csv`; 16 envíos de experimentos distintos):
+**Validación vs leaderboard** (de `experimentos.csv`; 17 envíos de experimentos distintos):
 
 | Experimento | EMD `loso` | EMD `camara` | Kaggle público | Kaggle privado |
 |---|---|---|---|---|
+| E00 curva uniforme | 102.02 | 102.02 | 125.64 | 113.41 |
 | E02 curva mediana | 97.25 | 99.53 | 90.28 | 68.94 |
 | E03 kNN k=3 | 46.48 | 42.40 | 85.10 | 94.04 |
 | E09 Ridge logit, a nivel foto | 39.74 | 48.51 | 57.63 | 47.59 |
@@ -180,7 +178,7 @@ Detalles que hay que poder defender:
 
 ## 5. El modelo final
 
-⟨LLENAR con el experimento ganador⟩. Candidato principal: **E38**. En `camara` es igual a E33 (40.06), el menor de la bitácora, aunque empatado dentro de un error estándar con E16–E37; lo que agrega sobre E33 son tres supuestos sobre la prueba que la validación no puede medir (sección 4). Sus pasos:
+**E38**. En `camara` es igual a E33 (40.06), el menor de la bitácora, aunque empatado dentro de un error estándar con E16–E37; lo que agrega sobre E33 son tres supuestos sobre la prueba que la validación no puede medir (sección 4). Sus pasos:
 
 1. **Preprocesamiento** ([`src/imagenes.py`](src/imagenes.py)): se detecta la charola por similitud de color en Lab, se recorta con un margen de 3 % y se reescala a 4.5 px/mm con `INTER_AREA`.
 2. **Atributos** ([`src/atributos.py`](src/atributos.py), 69 por foto) en unidades físicas: fracción de energía por banda de diferencias de gaussianas (σ = 0.25–16 mm), espectro de potencia radial por bandas de ciclos/mm y su pendiente, desviación estándar local en ventanas de 1–16 mm, estadísticas del gradiente, histogramas LBP (radios 1 y 3 px), propiedades GLCM (distancias 1–8 px) y color en Lab/HSV.
@@ -190,19 +188,19 @@ Detalles que hay que poder defender:
 6. **Correcciones con estereología** ([`src/estereologia.py`](src/estereologia.py)), sobre la curva ya predicha: mezcla 50/50 en los diámetros que miden ≥ 25 px; mezcla 50/50 de la estereología a ~9 px corregida con una recta; en las muestras que se ven como arena, el % de finos de la única arena limpia de entrenamiento (2.8 %), el punto de 0.2 mm interpolado en log(d), y 6.3 y 20 mm medidos por la estereología (63 mm = 100 %).
 7. **Etiquetas de prueba solo tamizadas**: 0 en 0.002, 0.0063 y 0.02 mm para las muestras de prueba.
 8. **Hiperparámetros**: alpha ∈ {0.3, 1, 3, 10, 30, 100, 300} elegido por LOSO interno (anidado); con todo el entrenamiento salió alpha = 100 (E16 a E38). Peso de la estereología 0.5: elegido con un barrido en validación (E35). Ancho del ancla 0.5 y umbral 25 px: fijos, tomados de la libreta citada, no ajustados.
-9. **Tiempo**: extraer atributos ⟨LLENAR⟩ min (una vez, luego queda en caché); estereología ~2 min en entrenamiento y ~12 min en prueba (también en caché); entrenar y predecir < 1 s.
+9. **Tiempo**: extraer atributos de las 162 fotos ~15 s en 12 hilos de CPU, sin aumentación (una vez, luego queda en caché); estereología ~2 min en entrenamiento y ~12 min en prueba (también en caché); entrenar y predecir < 1 s.
 
 ## 6. El resultado
 
 | | |
 |---|---|
-| Envío final | ⟨LLENAR: experimento que el equipo declara como final y por qué⟩ |
-| Puntuación pública | ⟨LLENAR según el envío final⟩ |
-| Puntuación privada | ⟨LLENAR según el envío final⟩ |
-| Lugar equivalente (tabla privada) | ⟨LLENAR según el envío final⟩ de 1 071 equipos (`python -m src.lugar <privada>`) |
-| Línea base trivial (curva uniforme) en Kaggle | ⟨LLENAR: E00 no se envió⟩ |
+| Envío final | **E38**. Tiene el menor `camara` de la bitácora (40.06, igual que E33; empatado dentro de un error estándar con E16–E37), y sobre E33 solo agrega supuestos de medición y físicos explicados en la sección 4, no ajustados con el puntaje. |
+| Puntuación pública | 44.17 |
+| Puntuación privada | 18.92 |
+| Lugar equivalente (tabla privada) | 178 de 1 071 equipos (percentil 16.6 %; `python -m src.lugar 18.92467`) |
+| Línea base trivial (curva uniforme) en Kaggle | E00: público 125.64, privado 113.41 (lugar 1 057, percentil 98.7 %). En validación `camara` daba 102.02. |
 
-Lugar equivalente de los 16 envíos realizados (tabla privada, 1 071 equipos, menor EMD es mejor):
+Lugar equivalente de los 17 envíos realizados (tabla privada, 1 071 equipos, menor EMD es mejor):
 
 | Envío | Privado | Lugar | Percentil |
 |---|---|---|---|
@@ -222,6 +220,7 @@ Lugar equivalente de los 16 envíos realizados (tabla privada, 1 071 equipos, me
 | E02 | 68.94 | 805 | 75.2 % |
 | E13 | 76.85 | 949 | 88.6 % |
 | E03 | 94.04 | 1044 | 97.5 % |
+| E00 | 113.41 | 1057 | 98.7 % |
 
 Nota de honestidad: en la primera ronda, el candidato por validación era E03, que fue el peor en la tabla privada. Después de la segunda ronda, los mejores en `camara` son E26 (40.13) y E16 (40.72), empatados dentro de un error estándar; E16 además fue el mejor en la tabla privada. Si se elige E16 sobre E26, el argumento válido es el empate en validación (y que usa el conjunto completo de atributos, sin quitar nada), no su resultado en Kaggle. Después de la tercera ronda, el menor `camara` es E33 (40.06), y también tiene el menor `letra` de la cadena (69.38), así que la regla de elegir por validación y el leaderboard coinciden. Pero la diferencia en `camara` frente a E16–E32 es menor que un error estándar, y las partes de E33 que más mueven el privado (E31 y E32) no se pueden validar con entrenamiento (sección 4). En la cuarta ronda, los dos cambios que sí se podían validar (E34, E35) empataron en `camara` y salieron peor en Kaggle, como predijo la validación. E36–E38 bajaron el privado a 18.92, pero la validación no los distingue de E33: si se elige E38, el argumento es que son supuestos físicos y de medición explicados de antemano (sección 4), no que mejoraron el leaderboard.
 
@@ -238,9 +237,9 @@ Capturas: [`leaderboard/envio_final.png`](leaderboard/) y [`leaderboard/tabla.pn
 
 ## 8. Equipo y uso de IA
 
-**Qué hizo cada integrante:** ⟨LLENAR (tabla al inicio)⟩.
+**Qué hizo cada integrante:** es un proyecto individual (tabla al inicio).
 
-**Uso de IA (declaración).** Usamos **Claude (Anthropic)** como asistente para: proponer la estructura del repositorio y el plan de experimentos; escribir la primera versión del código de `src/`, de las cuatro libretas y del generador de datos sintéticos (`pruebas/`); y redactar el borrador de este README y una guía de estudio. ⟨LLENAR: qué revisaron, cambiaron o escribieron ustedes; qué decisiones tomaron con base en sus resultados; y si usaron IA para algo más⟩. Todo el código fue leído y lo podemos explicar línea por línea; los resultados y las conclusiones vienen de correr el código nosotros mismos.
+**Uso de IA (declaración).** Usé **Claude (Anthropic)** como asistente para: proponer la estructura del repositorio y el plan de experimentos; escribir el código de `src/`, las cuatro libretas y el generador de datos sintéticos (`pruebas/`); correr los experimentos con los datos reales y generar los archivos de envío; y redactar este README y una guía de estudio. Las reglas de trabajo (validar por muestra, elegir solo con `camara`, no inventar números, un cambio por experimento) las fijé yo en las instrucciones del proyecto. Yo decidí: la meta de lugar, qué experimentos probar después de cada ronda, cuáles enviar a Kaggle (cada envío se hizo solo con mi aprobación), cuándo detenerse y qué envío declarar como final (E38). Los resultados del README salen de correr el código y de Kaggle; ninguno se escribió a mano. Revisé el código y debo poder explicarlo en la defensa.
 
 **Ideas de terceros (citadas):**
 - Normalizar todas las fotos a una escala física común y recalcular los px/mm efectivos a partir del tamaño real del archivo; detectar la charola por color en Lab; los valores de respaldo de px/mm por cámara y el patrón de nombres de archivo: libreta pública de Sadam Torres, [Soil PSD – Physics, Not Deep Learning](https://www.kaggle.com/code/sadamtorres/soil-psd-physics-not-deep-learning). Nuestra implementación es propia y más simple.
