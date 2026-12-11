@@ -5,3 +5,5 @@ __pycache__/
 datos/raw/
 datos/cache/
 *.zip
+# se regenera con: uv run python -m src.pipeline envio --experimento E38
+submission.csv
