@@ -224,7 +224,13 @@ Lugar equivalente de los 17 envíos realizados (tabla privada, 1 071 equipos, me
 
 Nota de honestidad: en la primera ronda, el candidato por validación era E03, que fue el peor en la tabla privada. Después de la segunda ronda, los mejores en `camara` son E26 (40.13) y E16 (40.72), empatados dentro de un error estándar; E16 además fue el mejor en la tabla privada. Si se elige E16 sobre E26, el argumento válido es el empate en validación (y que usa el conjunto completo de atributos, sin quitar nada), no su resultado en Kaggle. Después de la tercera ronda, el menor `camara` es E33 (40.06), y también tiene el menor `letra` de la cadena (69.38), así que la regla de elegir por validación y el leaderboard coinciden. Pero la diferencia en `camara` frente a E16–E32 es menor que un error estándar, y las partes de E33 que más mueven el privado (E31 y E32) no se pueden validar con entrenamiento (sección 4). En la cuarta ronda, los dos cambios que sí se podían validar (E34, E35) empataron en `camara` y salieron peor en Kaggle, como predijo la validación. E36–E38 bajaron el privado a 18.92, pero la validación no los distingue de E33: si se elige E38, el argumento es que son supuestos físicos y de medición explicados de antemano (sección 4), no que mejoraron el leaderboard.
 
-Capturas: [`leaderboard/envio_final.png`](leaderboard/) y [`leaderboard/tabla.png`](leaderboard/).
+Envío final en Kaggle (E38, pestaña *Submissions*):
+
+![Envío final E38: privado 18.92467, público 44.16998](leaderboard/envio_final.png)
+
+Tabla privada alrededor del lugar equivalente: 18.92 cae entre el lugar 177 (18.84) y el 178 (19.24), así que el lugar equivalente es 178:
+
+![Tabla privada, lugares 173 a 181](leaderboard/tabla.png)
 
 ## 7. Qué haría con más tiempo
 
