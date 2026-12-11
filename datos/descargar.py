@@ -26,7 +26,7 @@ def main():
         return
     try:
         # kaggle 1.7.x no se puede ejecutar con `python -m kaggle` (no tiene __main__),
-        # así que llamamos directamente a la función principal de su línea de comandos.
+        # así que se llama directamente a la función principal de su línea de comandos.
         subprocess.run([sys.executable, "-c", "from kaggle.cli import main; main()",
                         "competitions", "download",
                         "-c", COMPETENCIA, "-p", str(DESTINO)], check=True)

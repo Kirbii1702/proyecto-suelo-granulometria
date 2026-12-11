@@ -15,7 +15,7 @@ from .config import PPM_COMUN
 
 def leer_rgb(ruta: str) -> np.ndarray:
     # cv2.imread falla en Windows con rutas que tienen acentos o "ü" (p. ej. "Münster"),
-    # así que leemos los bytes con numpy y los decodificamos. También respeta EXIF.
+    # así que se leen los bytes con numpy y se decodifican. También respeta EXIF.
     datos = np.fromfile(ruta, dtype=np.uint8)
     img = cv2.imdecode(datos, cv2.IMREAD_COLOR) if datos.size else None
     if img is None:

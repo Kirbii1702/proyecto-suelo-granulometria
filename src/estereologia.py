@@ -2,7 +2,7 @@
 
 Idea (principio de Delesse): en un corte plano, la fracción de ÁREA que ocupan
 los granos de cierto tamaño es igual a su fracción de VOLUMEN (y de masa, si la
-densidad es la misma). Así que si segmentamos los granos visibles y medimos su
+densidad es la misma). Así que si se segmentan los granos visibles y se mide su
 diámetro equivalente, el % del área en granos menores que d estima el % de masa
 que pasa por d.
 
@@ -164,10 +164,10 @@ def por_muestra(fotos: pd.DataFrame, px_validos: float = PX_VALIDOS) -> pd.DataF
     """Curva estereológica media por muestra (índice sample_id, columnas COLUMNAS).
 
     Un valor en el diámetro d solo se conserva si d mide al menos `px_validos`
-    píxeles en la foto. Es la resolución a la que sí pudimos validar contra las
+    píxeles en la foto. Es la resolución a la que sí se pudo validar contra las
     etiquetas de entrenamiento (6.3 mm a ~4.5 px/mm ≈ 28 px: error medio 6.8
     puntos). A ~9 px (2 mm en entrenamiento) el error sube a 19 puntos, así que
-    no confiamos en diámetros tan mal resueltos.
+    no se confía en diámetros tan mal resueltos.
     """
     st = estereologia(fotos).copy()
     for c, d in zip(COLUMNAS, SOPORTE):
@@ -345,7 +345,7 @@ def cola_medida_en_arenas(P: pd.DataFrame, S: pd.DataFrame) -> pd.DataFrame:
 
     Por qué: el regresor le da a toda arena un 2–4 % de material mayor a 6.3 mm.
     En las fotos de prueba un grano de 6.3 mm mide ~90 px: si existiera se vería,
-    y la estereología no lo encuentra. Es la resolución a la que sí validamos la
+    y la estereología no lo encuentra. Es la resolución a la que sí se validó la
     estereología (error 6.8 en 6.3 mm y 6.4 en 20 mm). Idea de la libreta de
     Sadam Torres, versión 6.
     """

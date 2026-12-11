@@ -96,7 +96,7 @@ class _ObjetivoTransformado(BaseEstimator):
 
     def _de_objetivo(self, T):
         # Con un solo componente/objetivo, sklearn puede devolver un vector 1D;
-        # lo volvemos columna para que siempre sea (muestras, componentes).
+        # se vuelve columna para que siempre sea (muestras, componentes).
         T = np.asarray(T, float)
         if T.ndim == 1:
             T = T[:, None]
@@ -159,7 +159,7 @@ class BusquedaInterna(BaseEstimator):
         grupos = np.arange(len(X)) if grupos is None else np.asarray(grupos)
         unicos = np.unique(grupos)
         if len(unicos) < 3:
-            # muy pocos grupos para validar por dentro: usamos el valor central
+            # muy pocos grupos para validar por dentro: se usa el valor central
             # de la rejilla (más regularizado que el mínimo) sin buscar
             self.mejor_ = self.rejilla[len(self.rejilla) // 2]
             self.puntajes_ = {}

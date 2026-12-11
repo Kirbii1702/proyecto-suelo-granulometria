@@ -64,7 +64,7 @@ def cargar_ids_prueba(raiz: Path = DATOS) -> pd.DataFrame:
 def cargar_ppm(raiz: Path = DATOS) -> dict[str, tuple[float, int]]:
     """Devuelve {camara: (px_por_mm_nativo, lado_largo_nativo_px)}.
 
-    No conocemos de antemano los nombres exactos de las columnas de
+    No se conocen de antemano los nombres exactos de las columnas de
     ppm_updated.csv, así que se adivinan por palabras clave. Si algo falla se
     usa el respaldo de config.py y se avisa.
     """
