@@ -195,17 +195,50 @@ def mezclar(P: pd.DataFrame, S: pd.DataFrame, columnas, peso: float) -> pd.DataF
 PX_CALIBRADO = (7, 12)  # rango de px por diámetro donde se usa la calibración (~9 px)
 
 
-def _a_9px(fotos: pd.DataFrame) -> pd.DataFrame:
+FACTORES_RES = (1.0, 0.93, 0.86)  # resoluciones para extrapolar: base, -7 %, -14 %
+
+
+def _ppm_base(fotos: pd.DataFrame) -> float:
+    """Resolución de trabajo: ~4.5 px/mm en entrenamiento (fotos reducidas), 14 en prueba."""
+    return 4.5 if (fotos["split"] == "train").all() else 14.0
+
+
+def _a_9px(fotos: pd.DataFrame, extrapolar: bool = False) -> pd.DataFrame:
     """Valor estereológico por muestra en los diámetros que miden ~9 px en la foto.
 
     A esa resolución la estereología está sesgada (los granos se ven más grandes
     de lo que son), pero el sesgo es parecido en cualquier foto con la misma
     cantidad de px por diámetro. Columnas: (diámetro, valor) en formato largo.
+
+    Con `extrapolar=True` (E34) la medición se repite a tres resoluciones
+    (FACTORES_RES) y se extrapola en línea recta en h = 1/ppm hasta h = 0, es
+    decir, a "resolución infinita". Los factores son tan cercanos a 1 porque la
+    escala de grano más fina tiene que seguir midiendo >= 3 px (0.25 mm a
+    >= 12 px/mm en prueba; 0.8 mm a >= 3.75 px/mm en entrenamiento).
     """
-    st = estereologia(fotos)
+    if not extrapolar:
+        return _medir_9px(estereologia(fotos))
+    base = _ppm_base(fotos)
+    medidas = []
+    for f in FACTORES_RES:
+        L = _medir_9px(estereologia(fotos, ppm_obj=base * f), ppm_ref=base)
+        medidas.append(L.assign(h=1 / (base * f)))
+    M = pd.concat(medidas)
+    filas = []
+    for (s, c), g in M.dropna(subset=["st"]).groupby(["sample_id", "columna"]):
+        if len(g) >= 2:
+            b, a = np.polyfit(g.h.values, g.st.values, 1)
+            filas.append({"sample_id": s, "columna": c, "st": float(np.clip(a, 0, 100))})
+    return pd.DataFrame(filas, columns=["sample_id", "columna", "st"])
+
+
+def _medir_9px(st: pd.DataFrame, ppm_ref: float | None = None) -> pd.DataFrame:
+    """Elige, por foto, el diámetro que mide ~9 px. Si se da `ppm_ref`, el diámetro
+    se elige con esa resolución (la base), para que las tres mediciones de la
+    extrapolación sean del mismo diámetro aunque la resolución cambie."""
     filas = []
     for c, d in zip(COLUMNAS, SOPORTE):
-        px = d * st["ppm_trabajo"]
+        px = d * (st["ppm_trabajo"] if ppm_ref is None else pd.Series(ppm_ref, index=st.index))
         m = (px >= PX_CALIBRADO[0]) & (px <= PX_CALIBRADO[1])
         if m.any():
             v = st[m].groupby("sample_id")[f"st_{c}"].mean()
@@ -213,14 +246,14 @@ def _a_9px(fotos: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(filas, ignore_index=True) if filas else pd.DataFrame(columns=["sample_id", "columna", "st"])
 
 
-def calibracion_9px(fotos_tr: pd.DataFrame, etiquetas: pd.DataFrame, excluir=None):
+def calibracion_9px(fotos_tr: pd.DataFrame, etiquetas: pd.DataFrame, excluir=None, extrapolar=False):
     """Recta real = a + b * estereología a ~9 px, ajustada con las etiquetas de entrenamiento.
 
     En entrenamiento el diámetro que mide ~9 px es 2 mm (a ~4.5 px/mm); en prueba
     es 0.63 mm (a 14 px/mm). `excluir` quita una muestra del ajuste (para que la
     validación no use la etiqueta de la muestra que se corrige).
     """
-    L = _a_9px(fotos_tr)
+    L = _a_9px(fotos_tr, extrapolar)
     if excluir is not None:
         L = L[L.sample_id != excluir]
     y = [etiquetas.loc[s, c] for s, c in zip(L.sample_id, L.columna)]
@@ -229,20 +262,22 @@ def calibracion_9px(fotos_tr: pd.DataFrame, etiquetas: pd.DataFrame, excluir=Non
 
 
 def corregir_9px(P: pd.DataFrame, fotos: pd.DataFrame, fotos_tr: pd.DataFrame,
-                 etiquetas: pd.DataFrame, peso: float = 0.5) -> pd.DataFrame:
+                 etiquetas: pd.DataFrame, peso: float = 0.5, extrapolar: bool = False) -> pd.DataFrame:
     """Mezcla en P la estereología calibrada de los diámetros que miden ~9 px.
 
     Si las muestras de P son de entrenamiento, la recta se ajusta sin cada una
-    (dejar-una-fuera); si son de prueba, con todo el entrenamiento.
+    (dejar-una-fuera); si son de prueba, con todo el entrenamiento. Con
+    `extrapolar=True` la recta se aplica al valor extrapolado a resolución infinita.
     """
     from .metrica import proyectar_curvas
     P = P.copy()
-    L = _a_9px(fotos)
-    cal_total = calibracion_9px(fotos_tr, etiquetas)
+    L = _a_9px(fotos, extrapolar)
+    cal_total = calibracion_9px(fotos_tr, etiquetas, extrapolar=extrapolar)
     for s, c, v in zip(L.sample_id, L.columna, L.st):
         if s not in P.index:
             continue
-        a, b = calibracion_9px(fotos_tr, etiquetas, excluir=s) if s in etiquetas.index else cal_total
+        a, b = (calibracion_9px(fotos_tr, etiquetas, excluir=s, extrapolar=extrapolar)
+                if s in etiquetas.index else cal_total)
         P.loc[s, c] = (1 - peso) * P.loc[s, c] + peso * float(np.clip(a + b * v, 0, 100))
     return pd.DataFrame(proyectar_curvas(P.values), index=P.index, columns=P.columns)
 
@@ -293,6 +328,52 @@ def finos_de_arena(P: pd.DataFrame, S: pd.DataFrame, finos: float, umbral_2mm: f
         if actual > finos:  # se escala todo lo fino para conservar la forma de la curva
             P.iloc[k, :i063 + 1] *= finos / actual
     return pd.DataFrame(proyectar_curvas(P.values), index=P.index, columns=P.columns)
+
+
+def finos_de_arenas_limpias(etiquetas: pd.DataFrame) -> float:
+    """Nivel de finos de una arena limpia, tomado de las etiquetas de entrenamiento (E37).
+
+    Arena limpia = >= 85 % bajo 2 mm y <= 10 % bajo 0.063 mm. Solo H616 cumple
+    (2.8 %). Así el valor sale de los datos y no de una elección a mano (el 5 %).
+    """
+    limpias = etiquetas[(etiquetas["2"] >= 85) & (etiquetas["0.063"] <= 10)]
+    return float(limpias["0.063"].median())
+
+
+def cola_medida_en_arenas(P: pd.DataFrame, S: pd.DataFrame) -> pd.DataFrame:
+    """En las arenas, 6.3 y 20 mm salen solo de la estereología y 63 mm es 100 % (E38).
+
+    Por qué: el regresor le da a toda arena un 2–4 % de material mayor a 6.3 mm.
+    En las fotos de prueba un grano de 6.3 mm mide ~90 px: si existiera se vería,
+    y la estereología no lo encuentra. Es la resolución a la que sí validamos la
+    estereología (error 6.8 en 6.3 mm y 6.4 en 20 mm). Idea de la libreta de
+    Sadam Torres, versión 6.
+    """
+    from .metrica import proyectar_curvas
+    P = P.copy()
+    a = es_arena(P, S)
+    for c in ("6.3", "20"):
+        s = S.reindex(P.index)[c]
+        ok = a & s.notna().values
+        P.loc[ok, c] = s[ok]
+    P.loc[a, "63"] = 100.0
+    return pd.DataFrame(proyectar_curvas(P.values), index=P.index, columns=P.columns)
+
+
+def solo_tamiz(P: pd.DataFrame, etiquetas: pd.DataFrame) -> pd.DataFrame:
+    """Columnas bajo 0.063 mm en 0 para las muestras de prueba (E36).
+
+    Por qué: las muestras de prueba (serie HPC_) solo se tamizaron; el tamiz más
+    fino es 0.063 mm, así que su etiqueta no reparte la masa por debajo (figura 5
+    del preprint GRAI3 de los organizadores, Soranzo 2026, SSRN 6361302; idea de
+    la libreta de Sadam Torres, versión 6). Las de entrenamiento sí tienen
+    hidrómetro hasta 0.002 mm, por eso no se tocan y la validación no cambia.
+    Es un dato sobre cómo se midió la etiqueta, no algo que se vea en la foto.
+    """
+    P = P.copy()
+    prueba = ~P.index.isin(etiquetas.index)
+    P.loc[prueba, ["0.002", "0.0063", "0.02"]] = 0.0
+    return P
 
 
 def estereologia(fotos: pd.DataFrame, ppm_obj: float = 14.0, tesela_mm: float = 60,

@@ -51,7 +51,7 @@ Los hiperparámetros se eligen con **validación anidada** (dentro de cada plieg
 
 **La fuga, medida.** Con el mismo modelo (E07 a nivel foto), 5 pliegues al azar por foto dan 33.66 de EMD contra 39.74 dejando fuera la muestra (libreta 02). La primera cifra es falsa: el modelo ya vio otras fotos de la misma muestra.
 
-**Validación vs leaderboard** (de `experimentos.csv`; 11 envíos de experimentos distintos):
+**Validación vs leaderboard** (de `experimentos.csv`; 16 envíos de experimentos distintos):
 
 | Experimento | EMD `loso` | EMD `camara` | Kaggle público | Kaggle privado |
 |---|---|---|---|---|
@@ -66,6 +66,11 @@ Los hiperparámetros se eligen con **validación anidada** (dentro de cada plieg
 | E31 E30 + arena limpia (5 % de finos) | 37.95 | 40.56 | 44.31 | 30.43 |
 | E32 E31 + 0.2 mm interpolado en arenas | 37.95 | 40.56 | 42.64 | 24.70 |
 | E33 E32 + estereología a ~9 px calibrada | 37.98 | 40.06 | 47.51 | 22.27 |
+| E34 E33 + extrapolar a resolución infinita | 37.54 | 39.66 | 48.61 | 25.98 |
+| E35 E33 con peso 1.0 a la estereología | 39.38 | 40.58 | 58.48 | 23.90 |
+| E36 E33 + 0 bajo 0.063 mm en prueba | 37.98 | 40.06 | 44.95 | 20.81 |
+| E37 E36 + finos de arena de las etiquetas | 37.98 | 40.06 | 44.39 | 20.08 |
+| E38 E37 + cola gruesa medida en arenas | 37.98 | 40.06 | 44.17 | 18.92 |
 
 **¿Ordenan igual?** No. En `camara` el orden es E03 < E09 < E13 < E02; en la tabla privada es E09 < E02 < E13 < E03. El mejor en validación (E03) fue el peor en Kaggle privado, incluso peor que la curva mediana sin imagen. Lo que observamos: kNN solo puede devolver curvas de entrenamiento y, en la prueba, 7 de las 10 muestras recibieron exactamente la misma curva (las Airbus y las Kleinkummerfeld), lo que sugiere que las fotos de iPhone se parecen a una sola muestra de entrenamiento y que el modelo no distingue entre ellas. Es una hipótesis, no la comprobamos. Otros candidatos: la prueba tiene solo 10 muestras (mucho ruido entre público y privado, E02 pasa de 90.3 a 68.9) y los iPhones fotografían distinto de las cámaras de entrenamiento. Además E03 tenía la desviación más alta en validación (33.8). Por regla, el modelo se elige por validación y no por el leaderboard; esto queda como un hallazgo del reporte.
 
@@ -143,6 +148,20 @@ Detalles que hay que poder defender:
 - **Qué tanto usamos el leaderboard.** Ninguna de estas correcciones se ajustó viendo el puntaje (no probamos otros valores de 5 %, 0.5 ni 25 px). Pero la libreta de la que vienen sí reporta su avance en el leaderboard público, y nosotros seguimos agregando pasos porque el privado mejoraba. E31 y E32 no tienen otra evidencia que esa, y así hay que presentarlas.
 - **Tiempo**: la estereología de las 35 fotos de prueba tarda ~12 min (en paralelo, 12 hilos de CPU) y la de entrenamiento ~2 min; queda en caché.
 
+**Cuarta ronda: ajustes que validamos (E34, E35) y supuestos sobre la prueba (E36–E38).**
+
+| Id | Cambio | `camara` | `letra` | ¿Se pudo validar? | Privado (lugar) |
+|---|---|---|---|---|---|
+| E34 | E33, pero la estereología a ~9 px se mide a tres resoluciones y se extrapola a resolución infinita antes de la recta | 39.66 | 69.42 | sí: empata con E33. En entrenamiento la extrapolación sola baja el error en 2 mm de 21.5 a 12.8, pero la recta de E33 ya daba 10.3 | 25.98 (242) |
+| E35 | E33 con peso 1.0 a la estereología en vez de 0.5 | 40.58 | 63.31 | sí: barrido 0.25/0.5/0.75/1.0 → `camara` 40.17/40.06/40.26/40.58, empate; 0.5 es el mejor | 23.90 (227) |
+| E36 | E33 + 0 en 0.002, 0.0063 y 0.02 mm para las muestras de prueba | 40.06 | 69.38 | no: es un dato sobre cómo se midió la etiqueta de prueba (ver abajo) | 20.81 (195) |
+| E37 | E36 con los finos de arena limpia tomados de las etiquetas (2.8 %, H616) en vez del 5 % elegido a mano | 40.06 | 69.38 | no: supuesto físico, pero el valor sale de los datos | 20.08 (190) |
+| E38 | E37 + en las arenas, 6.3 y 20 mm salen solo de la estereología y 63 mm = 100 % | 40.06 | 69.38 | en parte: es la resolución a la que validamos la estereología (error 6.8 en 6.3 mm, 6.4 en 20 mm); en entrenamiento ninguna muestra se ve como arena | 18.92 (178) |
+
+- **E34 y E35 confirman la regla 2.** Ninguna superó a E33 en `camara`, y en Kaggle las dos salieron peor. `letra` prefería E35 (63.31) y se equivocó: por eso elegimos con `camara`.
+- **E36: las muestras de prueba solo se tamizaron.** Las de entrenamiento tienen hidrómetro hasta 0.002 mm; las de prueba (serie HPC_) solo pasaron por tamices, y el más fino es de 0.063 mm. Su etiqueta no reparte la masa por debajo (figura 5 del preprint de los organizadores, citado en la sección 8). Por eso ponemos 0 en esas tres columnas y conservamos el % < 0.063 mm. No es algo que se vea en la foto.
+- **E36–E38 vienen de la versión 6 de la libreta de Sadam Torres** (18.84 en el privado, la mejor libreta pública que calcula todo desde las fotos). Los implementamos uno por uno para saber cuánto aporta cada paso: 22.27 → 20.81 → 20.08 → 18.92. Ninguno se ajustó viendo el puntaje, pero los elegimos porque esa libreta reportaba que mejoraban el público, así que hay que presentarlos como supuestos, no como aprendizaje.
+
 **Lo que no funcionó y por qué:**
 - **kNN (E03).** Fue el mejor en validación (42.40) y el peor en Kaggle privado (94.04). Lo que sí vimos: devuelve curvas de entrenamiento, no extrapola, y 7 de 10 muestras de prueba recibieron la misma curva. Por qué en validación no se notó es hipótesis nuestra (quizá las muestras dejadas fuera sí tienen vecinos parecidos), no la comprobamos.
 - **La cadena de ajustes lineales (E05 → E08).** Más atributos, alpha anidado, logit y PLS cambiaron `camara` en 0.3 a 2.2 puntos, todo dentro de un error estándar: con 24 muestras no podemos distinguirlos. PLS (E08) fue el más malo (60.24). Lo que sí ayudó fue entrenar con más renglones, a nivel foto (E09).
@@ -154,20 +173,24 @@ Detalles que hay que poder defender:
 - **El esquema `letra`.** Es muy inestable (de 48 a 164 según el modelo) porque los pliegues dejan fuera grupos enteros de muestras; no lo usamos para elegir. En la tercera ronda resultó ser el único esquema que reacciona a las correcciones de extrapolación (E28: de 149.69 a 76.55).
 - **Mezclar estereología donde el regresor ya acierta (E29).** En 6.3 y 20 mm empata: la estereología es buena ahí, pero el regresor también.
 - **Estereología en HPC_Muenster.** Desde E29 también se aplica a esa muestra, aunque sus piedras no caben en las teselas de 60 mm (la libreta la excluía). El público empeoró (41.17 en E28 → 49.24 en E30) sin efecto en el privado. No lo corregimos porque no cambia el lugar y sería ajustar al leaderboard público.
+- **Extrapolar a resolución infinita (E34).** Medir a 12, 13 y 14 px/mm y extrapolar es un salto muy largo con puntos muy cercanos; en prueba bajó 0.63 mm hasta 15 puntos en las arenas y el privado empeoró de 22.27 a 25.98.
+- **Más peso a la estereología (E35).** Empate en `camara`; en Kaggle, peor (23.90), sobre todo en el público por HPC_Muenster.
+- **Medir más superficie.** Usar todas las teselas en vez de 6 casi no cambia el error en entrenamiento (6.3 mm: 6.83 → 6.73), y las fotos de prueba tienen de 1 a 6 teselas, así que el envío habría sido igual. Teselas de 120 o 200 mm tampoco: en las gravas, el error en 20 mm pasa de 11.47 a 11.30 y 11.20, dentro del ruido. No se enviaron.
 - **La libreta "GRAI3" (12.17 en el privado).** No la usamos: no calcula nada con las fotos, trae las predicciones de prueba ya hechas por un modelo de los organizadores que no es público.
 
 ## 5. El modelo final
 
-⟨LLENAR con el experimento ganador⟩. Candidato principal: **E33**, que además es el de menor `camara` (40.06) en la bitácora, aunque empatado dentro de un error estándar con E16–E32. Sus pasos:
+⟨LLENAR con el experimento ganador⟩. Candidato principal: **E38**. En `camara` es igual a E33 (40.06), el menor de la bitácora, aunque empatado dentro de un error estándar con E16–E37; lo que agrega sobre E33 son tres supuestos sobre la prueba que la validación no puede medir (sección 4). Sus pasos:
 
 1. **Preprocesamiento** ([`src/imagenes.py`](src/imagenes.py)): se detecta la charola por similitud de color en Lab, se recorta con un margen de 3 % y se reescala a 4.5 px/mm con `INTER_AREA`.
 2. **Atributos** ([`src/atributos.py`](src/atributos.py), 69 por foto) en unidades físicas: fracción de energía por banda de diferencias de gaussianas (σ = 0.25–16 mm), espectro de potencia radial por bandas de ciclos/mm y su pendiente, desviación estándar local en ventanas de 1–16 mm, estadísticas del gradiente, histogramas LBP (radios 1 y 3 px), propiedades GLCM (distancias 1–8 px) y color en Lab/HSV.
 3. **Aumentación** (desde E16): por cada foto de entrenamiento se agrega una copia que simula otra cámara (desenfoque gaussiano o bajar y volver a subir la resolución, al azar; luego balance de blancos por canal, ruido y gamma; función `aumentar` en [`src/imagenes.py`](src/imagenes.py)). Las copias solo entrenan.
 4. **Modelo** ([`src/modelos.py`](src/modelos.py)): un renglón por foto, atributos estandarizados → Ridge → logit(F/100) en los 10 primeros puntos → sigmoide → proyección isotónica a curva válida; la curva de una muestra es el promedio de sus fotos.
 5. **Ancla de extrapolación** (`ConAncla`): para fotos con textura más gruesa que todas las fotos reales de entrenamiento, mezcla con un modelo de un solo atributo que extrapola en log(d).
-6. **Correcciones con estereología** ([`src/estereologia.py`](src/estereologia.py)), sobre la curva ya predicha: mezcla 50/50 en los diámetros que miden ≥ 25 px; mezcla 50/50 de la estereología a ~9 px corregida con una recta; en las muestras que se ven como arena, 5 % de finos y el punto de 0.2 mm interpolado en log(d).
-7. **Hiperparámetros**: alpha ∈ {0.3, 1, 3, 10, 30, 100, 300} elegido por LOSO interno (anidado); con todo el entrenamiento salió alpha = 100 (E16 a E33). Ancho del ancla 0.5, peso de la estereología 0.5, umbral 25 px y 5 % de finos: fijos, tomados de la libreta citada, no ajustados.
-8. **Tiempo**: extraer atributos ⟨LLENAR⟩ min (una vez, luego queda en caché); estereología ~2 min en entrenamiento y ~12 min en prueba (también en caché); entrenar y predecir < 1 s.
+6. **Correcciones con estereología** ([`src/estereologia.py`](src/estereologia.py)), sobre la curva ya predicha: mezcla 50/50 en los diámetros que miden ≥ 25 px; mezcla 50/50 de la estereología a ~9 px corregida con una recta; en las muestras que se ven como arena, el % de finos de la única arena limpia de entrenamiento (2.8 %), el punto de 0.2 mm interpolado en log(d), y 6.3 y 20 mm medidos por la estereología (63 mm = 100 %).
+7. **Etiquetas de prueba solo tamizadas**: 0 en 0.002, 0.0063 y 0.02 mm para las muestras de prueba.
+8. **Hiperparámetros**: alpha ∈ {0.3, 1, 3, 10, 30, 100, 300} elegido por LOSO interno (anidado); con todo el entrenamiento salió alpha = 100 (E16 a E38). Peso de la estereología 0.5: elegido con un barrido en validación (E35). Ancho del ancla 0.5 y umbral 25 px: fijos, tomados de la libreta citada, no ajustados.
+9. **Tiempo**: extraer atributos ⟨LLENAR⟩ min (una vez, luego queda en caché); estereología ~2 min en entrenamiento y ~12 min en prueba (también en caché); entrenar y predecir < 1 s.
 
 ## 6. El resultado
 
@@ -179,11 +202,16 @@ Detalles que hay que poder defender:
 | Lugar equivalente (tabla privada) | ⟨LLENAR según el envío final⟩ de 1 071 equipos (`python -m src.lugar <privada>`) |
 | Línea base trivial (curva uniforme) en Kaggle | ⟨LLENAR: E00 no se envió⟩ |
 
-Lugar equivalente de los 11 envíos realizados (tabla privada, 1 071 equipos, menor EMD es mejor):
+Lugar equivalente de los 16 envíos realizados (tabla privada, 1 071 equipos, menor EMD es mejor):
 
 | Envío | Privado | Lugar | Percentil |
 |---|---|---|---|
+| E38 | 18.92 | 178 | 16.6 % |
+| E37 | 20.08 | 190 | 17.7 % |
+| E36 | 20.81 | 195 | 18.2 % |
 | E33 | 22.27 | 211 | 19.7 % |
+| E35 | 23.90 | 227 | 21.2 % |
+| E34 | 25.98 | 242 | 22.6 % |
 | E32 | 24.70 | 232 | 21.7 % |
 | E31 | 30.43 | 279 | 26.1 % |
 | E30 | 44.75 | 433 | 40.4 % |
@@ -195,15 +223,14 @@ Lugar equivalente de los 11 envíos realizados (tabla privada, 1 071 equipos, me
 | E13 | 76.85 | 949 | 88.6 % |
 | E03 | 94.04 | 1044 | 97.5 % |
 
-Nota de honestidad: en la primera ronda, el candidato por validación era E03, que fue el peor en la tabla privada. Después de la segunda ronda, los mejores en `camara` son E26 (40.13) y E16 (40.72), empatados dentro de un error estándar; E16 además fue el mejor en la tabla privada. Si se elige E16 sobre E26, el argumento válido es el empate en validación (y que usa el conjunto completo de atributos, sin quitar nada), no su resultado en Kaggle. Después de la tercera ronda, el menor `camara` es E33 (40.06), y también tiene el menor `letra` de la cadena (69.38), así que la regla de elegir por validación y el leaderboard coinciden. Pero la diferencia en `camara` frente a E16–E32 es menor que un error estándar, y las partes de E33 que más mueven el privado (E31 y E32) no se pueden validar con entrenamiento (sección 4).
+Nota de honestidad: en la primera ronda, el candidato por validación era E03, que fue el peor en la tabla privada. Después de la segunda ronda, los mejores en `camara` son E26 (40.13) y E16 (40.72), empatados dentro de un error estándar; E16 además fue el mejor en la tabla privada. Si se elige E16 sobre E26, el argumento válido es el empate en validación (y que usa el conjunto completo de atributos, sin quitar nada), no su resultado en Kaggle. Después de la tercera ronda, el menor `camara` es E33 (40.06), y también tiene el menor `letra` de la cadena (69.38), así que la regla de elegir por validación y el leaderboard coinciden. Pero la diferencia en `camara` frente a E16–E32 es menor que un error estándar, y las partes de E33 que más mueven el privado (E31 y E32) no se pueden validar con entrenamiento (sección 4). En la cuarta ronda, los dos cambios que sí se podían validar (E34, E35) empataron en `camara` y salieron peor en Kaggle, como predijo la validación. E36–E38 bajaron el privado a 18.92, pero la validación no los distingue de E33: si se elige E38, el argumento es que son supuestos físicos y de medición explicados de antemano (sección 4), no que mejoraron el leaderboard.
 
 Capturas: [`leaderboard/envio_final.png`](leaderboard/) y [`leaderboard/tabla.png`](leaderboard/).
 
 ## 7. Qué haríamos con más tiempo
 
-- **Validar los supuestos de arena** (E31, E32) con más arenas limpias etiquetadas: con una sola (H616) no se puede.
-- **Estereología en HPC_Muenster y cantos**: teselas más grandes o la charola completa para piedras de más de 60 mm.
-- **Calibrar el sesgo de resolución con más puntos**: reducir artificialmente las fotos de prueba a varias resoluciones y ver cómo cambia la estereología (la libreta citada extrapola a resolución infinita).
+- **Validar los supuestos de arena** (E31, E32, E37, E38) con más arenas limpias etiquetadas: con una sola (H616) no se puede.
+- **Piedras grandes con otro método**: teselas más grandes no ayudaron; segmentar con un modelo como SAM (lo usa la libreta "Fines Question") para medir cantos en HPC_Muenster y HPC_Testfeld Lidl WHV.
 - **Embeddings de una CNN preentrenada** (p. ej. DINOv2 o ConvNeXt congelados) con Ridge encima, validados con el mismo esquema de cámara cruzada.
 - **Aumentación de cámara más realista**: ya la probamos (E16, la única mejora de la segunda ronda), pero con distorsiones genéricas. Con más tiempo, imitaríamos las cámaras de prueba (iPhone 14 / 16) midiendo su nitidez y su color en las fotos de prueba, sin usar etiquetas.
 - **Tratar aparte las muestras fuera de distribución** como HPC_Muenster (sección 4): detectar cuándo una muestra está lejos de todo el entrenamiento y predecir con un modelo más conservador.
@@ -218,6 +245,8 @@ Capturas: [`leaderboard/envio_final.png`](leaderboard/) y [`leaderboard/tabla.pn
 **Ideas de terceros (citadas):**
 - Normalizar todas las fotos a una escala física común y recalcular los px/mm efectivos a partir del tamaño real del archivo; detectar la charola por color en Lab; los valores de respaldo de px/mm por cámara y el patrón de nombres de archivo: libreta pública de Sadam Torres, [Soil PSD – Physics, Not Deep Learning](https://www.kaggle.com/code/sadamtorres/soil-psd-physics-not-deep-learning). Nuestra implementación es propia y más simple.
 - De la misma libreta, en la tercera ronda (E28–E33): el ancla de extrapolación con un solo atributo de escala y cuantiles en log(d); la segmentación de granos por watershed en varias escalas (`src/estereologia.py` es una adaptación de su código, con nuestros nombres y comentarios); el supuesto de 5 % de finos en arenas limpias; y la interpolación del punto de 0.2 mm. Lo propio: la regla de ≥ 25 px por diámetro, la calibración del sesgo a ~9 px con las etiquetas de entrenamiento, excluir las copias aumentadas del ancla y la validación de cada paso con nuestros esquemas.
+- De la versión 6 de la misma libreta ([liga a esa versión](https://www.kaggle.com/code/sadamtorres/soil-psd-physics-not-deep-learning?scriptVersionId=375926127)), en la cuarta ronda (E34, E36–E38): extrapolar la estereología a resolución infinita; poner 0 bajo 0.063 mm en las muestras de prueba; tomar los finos de arena limpia de las etiquetas; y usar la cola gruesa medida en las arenas. Lo propio: implementarlos uno por uno para medir cada paso, y la forma de extrapolar de E34 (tres resoluciones con el mismo diámetro).
+- Que las muestras de prueba solo se tamizaron: preprint de los organizadores, Soranzo (2026), GRAI3, SSRN 6361302, figura 5 (lo encontramos citado en la libreta anterior; no leímos el preprint directamente).
 
 ## 9. Cómo reproducirlo
 

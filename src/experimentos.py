@@ -43,9 +43,12 @@ class Experimento:
     parches: int = 1  # cuadrícula n x n por foto; cada parche es un renglón (1 = foto completa)
     estereo: tuple = ()        # columnas donde se mezcla la curva estereológica (estereologia.py)
     peso_estereo: float = 0.5  # peso de la estereología en esas columnas
-    finos_arena: float | None = None  # % < 0.063 mm supuesto para arenas limpias (None = no se usa)
+    finos_arena: float | str | None = None  # % < 0.063 mm en arenas limpias; "etiquetas" = mediana de las de entrenamiento
     forma_arena: bool = False         # en arenas, 0.2 mm interpolado en log(d) entre 0.063 y 0.63 mm
     calibrado_9px: bool = False       # usar también la estereología a ~9 px, corregida con una recta
+    extrapolar_9px: bool = False      # antes de la recta, extrapolar a resolución infinita (3 resoluciones)
+    solo_tamiz: bool = False          # prueba: 0 bajo 0.063 mm (sus etiquetas solo se tamizaron)
+    cola_medida: bool = False         # arenas: 6.3 y 20 mm de la estereología, 63 mm = 100
     notas: str = ""
     extra: dict = field(default_factory=dict)
 
@@ -150,6 +153,25 @@ CATALOGO = [
     Experimento("E33", "E32 + estereología a ~9 px calibrada con una recta (0.63 mm en prueba)",
                 _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), finos_arena=5.0,
                 forma_arena=True, calibrado_9px=True),
+    Experimento("E34", "E33 + la estereología a ~9 px se extrapola a resolución infinita antes de la recta",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), finos_arena=5.0,
+                forma_arena=True, calibrado_9px=True, extrapolar_9px=True),
+    Experimento("E35", "E33 con peso 1.0 a la estereología (en vez de 0.5): usar solo la medición donde existe",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), peso_estereo=1.0,
+                finos_arena=5.0, forma_arena=True, calibrado_9px=True,
+                notas="barrido 0.25/0.5/0.75/1.0: camara 40.17/40.06/40.26/40.58 (empate); letra 72.9/69.4/66.2/63.3"),
+    Experimento("E36", "E33 + 0 bajo 0.063 mm en prueba (sus etiquetas solo se tamizaron)",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), finos_arena=5.0,
+                forma_arena=True, calibrado_9px=True, solo_tamiz=True,
+                notas="dato de cómo se midió la etiqueta de prueba; no cambia la validación"),
+    Experimento("E37", "E36 con los finos de arena limpia tomados de las etiquetas (H616) en vez de 5 %",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), finos_arena="etiquetas",
+                forma_arena=True, calibrado_9px=True, solo_tamiz=True,
+                notas="supuesto físico; el valor sale de la única arena limpia de entrenamiento"),
+    Experimento("E38", "E37 + en arenas, 6.3 y 20 mm solo de la estereología y 63 mm = 100",
+                _con_ancla(), nivel="foto", aug=("camara",), estereo=("2", "6.3", "20"), finos_arena="etiquetas",
+                forma_arena=True, calibrado_9px=True, solo_tamiz=True, cola_medida=True,
+                notas="en entrenamiento ninguna muestra se ve como arena: no cambia la validación"),
 ]
 POR_ID = {e.id: e for e in CATALOGO}
 
@@ -199,7 +221,10 @@ def correr(exp: Experimento, fotos_att: pd.DataFrame, etiquetas: pd.DataFrame,
         "estereo": (f"{'+'.join(exp.estereo)} ({exp.peso_estereo})" if exp.estereo else "")
                    + (f"; finos arena {exp.finos_arena}%" if exp.finos_arena is not None else "")
                    + ("; forma arena" if exp.forma_arena else "")
-                   + ("; calibrado 9px" if exp.calibrado_9px else ""),
+                   + ("; cola medida" if exp.cola_medida else "")
+                   + ("; solo tamiz" if exp.solo_tamiz else "")
+                   + ("; calibrado 9px" if exp.calibrado_9px else "")
+                   + (" extrapolado" if exp.extrapolar_9px else ""),
         "n_atributos": len(cols) if exp.grupos else 0, "hiperparametros": hp,
         "segundos": round(time.time() - t0, 1), "notas": exp.notas,
     }
@@ -222,19 +247,25 @@ def posproceso(exp: Experimento, fotos: pd.DataFrame, fotos_tr: pd.DataFrame | N
     if not exp.estereo:
         return None
     from . import datos
-    from .estereologia import corregir_9px, finos_de_arena, forma_de_arena, mezclar, por_muestra
+    from .estereologia import (cola_medida_en_arenas, corregir_9px, finos_de_arena, finos_de_arenas_limpias,
+                               forma_de_arena, mezclar, por_muestra, solo_tamiz)
     S = por_muestra(fotos)
     fotos_tr = fotos if fotos_tr is None else fotos_tr
     etiquetas = datos.cargar_etiquetas().set_index("sample_id")
+    finos = finos_de_arenas_limpias(etiquetas) if exp.finos_arena == "etiquetas" else exp.finos_arena
 
     def post(P):
         P = mezclar(P, S, exp.estereo, exp.peso_estereo)
         if exp.calibrado_9px:
-            P = corregir_9px(P, fotos, fotos_tr, etiquetas, exp.peso_estereo)
-        if exp.finos_arena is not None:
-            P = finos_de_arena(P, S, exp.finos_arena)
+            P = corregir_9px(P, fotos, fotos_tr, etiquetas, exp.peso_estereo, exp.extrapolar_9px)
+        if finos is not None:
+            P = finos_de_arena(P, S, finos)
         if exp.forma_arena:
             P = forma_de_arena(P, S)
+        if exp.cola_medida:
+            P = cola_medida_en_arenas(P, S)
+        if exp.solo_tamiz:
+            P = solo_tamiz(P, etiquetas)
         return P
     return post
 
